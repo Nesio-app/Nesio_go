@@ -1,15 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  IconSearch, IconBookmark, IconBox, IconFolder,
-  IconUser, IconFileText, IconCalendar, IconArrowLeft
+  IconSearch, IconUser, IconFileText, IconCalendar, IconArrowLeft
 } from '../icons'
-import { memories } from '../api/client'
-
-const sources = [
-  { name: '笔记', count: 0, icon: IconFileText },
-  { name: '事件', count: 0, icon: IconCalendar },
-]
+import { memories, relations as relationsApi } from '../api/client'
 
 interface Props {
   onBack: () => void
@@ -25,6 +19,15 @@ interface MemoryItem {
   body?: string
   tags?: string[] | null
   created_at: string
+}
+
+interface RelationRow {
+  id: string
+  from_node: string
+  to_node: string
+  from_title: string
+  to_title: string
+  relation: string
 }
 
 function sanitizeBodyForDisplay(body?: string): string {
@@ -55,12 +58,28 @@ function buildAskPrompt(item: MemoryItem): string {
   return `帮我基于这条记忆做整理和下一步建议：\n标题：${item.title}${preview}`
 }
 
+function isMemoryType(type: string): boolean {
+  return type === 'memory' || type === 'mind'
+}
+
+function memoryTypeLabel(type: string): string {
+  if (type === 'task') {
+    return '任务'
+  }
+  if (isMemoryType(type)) {
+    return '记忆'
+  }
+  return type
+}
+
 export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) {
+  const queryClient = useQueryClient()
   const [activeTag, setActiveTag] = useState('全部')
   const [query, setQuery] = useState('')
   const [activeDomain, setActiveDomain] = useState<string>('')
   const [selectedItem, setSelectedItem] = useState<MemoryItem | null>(null)
   const [readerItem, setReaderItem] = useState<MemoryItem | null>(null)
+  const [relationTargetID, setRelationTargetID] = useState('')
 
   useEffect(() => {
     setActiveDomain(initialDomainHint ?? '')
@@ -76,6 +95,14 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
       }))
     },
   })
+  const relationQuery = useQuery({
+    queryKey: ['relations', selectedItem?.id],
+    enabled: Boolean(selectedItem?.id),
+    queryFn: async () => {
+      const response = await relationsApi.list(selectedItem?.id)
+      return response.data as RelationRow[]
+    },
+  })
 
   const allItems = data ?? []
   const allDomainOptions = Array.from(new Set((data ?? []).map((item) => item.domain).filter((domain): domain is string => Boolean(domain && domain.trim()))))
@@ -86,15 +113,15 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
   const categories = [
     { name: '全部', count: allItems.length },
     { name: '任务', count: allItems.filter((item) => item.type === 'task').length },
-    { name: '记忆', count: allItems.filter((item) => item.type === 'memory').length },
-    { name: '其他', count: allItems.filter((item) => !['task', 'memory'].includes(item.type)).length },
+    { name: '记忆', count: allItems.filter((item) => isMemoryType(item.type)).length },
+    { name: '其他', count: allItems.filter((item) => item.type !== 'task' && !isMemoryType(item.type)).length },
   ]
   const memoryItems = allItems.filter((item) => {
     const tags = Array.isArray(item.tags) ? item.tags : []
     const matchesCategory = activeTag === '全部'
       || (activeTag === '任务' && item.type === 'task')
-      || (activeTag === '记忆' && item.type === 'memory')
-      || (activeTag === '其他' && !['task', 'memory'].includes(item.type))
+      || (activeTag === '记忆' && isMemoryType(item.type))
+      || (activeTag === '其他' && item.type !== 'task' && !isMemoryType(item.type))
     const searchText = `${item.title} ${sanitizeBodyForDisplay(item.body)} ${item.domain ?? ''} ${tags.join(' ')}`.toLowerCase()
     return matchesCategory && searchText.includes(query.trim().toLowerCase())
   })
@@ -122,6 +149,33 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
       .sort((a, b) => b.score - a.score)
       .map((row) => row.item)
       .slice(0, 5)
+    : []
+  const createRelationMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedItem || !relationTargetID) {
+        return
+      }
+      await relationsApi.create({
+        from_node: selectedItem.id,
+        to_node: relationTargetID,
+        relation: 'related',
+      })
+    },
+    onSuccess: async () => {
+      setRelationTargetID('')
+      await queryClient.invalidateQueries({ queryKey: ['relations', selectedItem?.id] })
+    },
+  })
+  const removeRelationMutation = useMutation({
+    mutationFn: async (relationID: string) => {
+      await relationsApi.remove(relationID)
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['relations', selectedItem?.id] })
+    },
+  })
+  const relationCandidates = selectedItem
+    ? allItems.filter((item) => item.id !== selectedItem.id)
     : []
 
   return (
@@ -167,23 +221,6 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
         ))}
       </div>
 
-      {/* Top Categories */}
-      <div className="flex gap-4">
-        {[
-          { icon: IconBookmark, label: '收藏夹', sub: '手动收 · 1' },
-          { icon: IconBox, label: '收纳', sub: '10 件' },
-          { icon: IconFolder, label: '项目', sub: '进行 · 1' },
-        ].map((item) => (
-          <button key={item.label} className="flex-1 flex flex-col items-center gap-2 active:scale-95 transition">
-            <div className="w-14 h-14 rounded-full bg-white shadow-card flex items-center justify-center">
-              <item.icon className="w-6 h-6 text-nesio-accent" />
-            </div>
-            <div className="text-sm font-medium text-nesio-ink">{item.label}</div>
-            <div className="text-xs text-nesio-muted">{item.sub}</div>
-          </button>
-        ))}
-      </div>
-
       {/* All Memories */}
       <div>
         <div className="type-title text-nesio-ink mb-3">
@@ -215,13 +252,7 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
           ))}
         </div>
 
-        {/* Expandable Section */}
-        <button className="w-full ui-card-plain px-4 py-3.5 flex items-center justify-between mb-3 active:scale-[0.99] transition">
-          <span className="type-body text-nesio-ink">交易 · 1440 笔</span>
-          <span className="type-caption text-nesio-muted">—— 展开</span>
-        </button>
-
-        {/* Source Cards */}
+        {/* Memory cards */}
         <div className="space-y-3">
           {memoryItems.slice(0, 8).map((item) => {
             const tags = Array.isArray(item.tags) ? item.tags : []
@@ -235,7 +266,7 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
               <div className="flex items-start justify-between gap-3">
                 <div className="type-body font-medium text-nesio-ink">{item.title}</div>
                 <span className="shrink-0 rounded-full bg-nesio-accentSoft px-2 py-1 type-caption text-nesio-accent">
-                  {item.type === 'task' ? '任务' : item.type === 'memory' ? '记忆' : item.type}
+                  {memoryTypeLabel(item.type)}
                 </span>
               </div>
               {sanitizeBodyForDisplay(item.body) && <div className="type-body text-nesio-muted mt-1">{sanitizeBodyForDisplay(item.body)}</div>}
@@ -259,18 +290,6 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
           {memoryItems.length === 0 && (
             <div className="type-body text-nesio-muted">
               {activeDomain ? `当前领域「${activeDomain}」下还没有云端记忆映射。` : '当前筛选下还没有云端记忆映射。'}
-            </div>
-          )}
-          {memoryItems.length > 0 && (
-            <div className="grid grid-cols-2 gap-3">
-              {sources.map((s) => (
-                <button key={s.name} className="ui-card-plain p-4 flex items-center gap-3 active:scale-[0.98] transition">
-                  <div className="w-10 h-10 rounded-xl bg-nesio-accentSoft flex items-center justify-center">
-                    <s.icon className="w-5 h-5 text-nesio-accent" />
-                  </div>
-                  <span className="type-body font-medium text-nesio-ink">{s.name}</span>
-                </button>
-              ))}
             </div>
           )}
         </div>
@@ -302,9 +321,9 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
             </div>
 
             <article className="px-5 pb-32 space-y-5">
-              <div className="rounded-2xl bg-amber-50 border border-amber-100 px-4 py-3">
+              <div className="rounded-2xl bg-nesio-accentSoft border border-nesio-border px-4 py-3">
                 <div className="type-title text-nesio-ink">
-                  {selectedItem.type === 'task' ? '任务' : selectedItem.type === 'memory' ? '事件' : selectedItem.type}
+                  {memoryTypeLabel(selectedItem.type)}
                 </div>
               </div>
 
@@ -332,9 +351,69 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
               )}
 
               <div className="space-y-3">
+                <div className="type-title text-nesio-ink">已关联</div>
+                {relationQuery.isLoading && (
+                  <div className="type-body text-nesio-muted">正在读取关联…</div>
+                )}
+                {!relationQuery.isLoading && (relationQuery.data ?? []).length === 0 && (
+                  <div className="type-body text-nesio-muted">还没有手动关联的记忆。</div>
+                )}
+                {(relationQuery.data ?? []).map((relation) => {
+                  const isOutgoing = relation.from_node === selectedItem.id
+                  const title = isOutgoing ? relation.to_title : relation.from_title
+                  return (
+                    <div key={relation.id} className="ui-card-plain px-4 py-3 flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = allItems.find((item) => item.id === (isOutgoing ? relation.to_node : relation.from_node))
+                          if (next) {
+                            setSelectedItem(next)
+                          }
+                        }}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="type-body font-semibold text-nesio-ink truncate">{title}</div>
+                        <div className="type-caption text-nesio-muted mt-1">{relation.relation}</div>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`移除与${title}的关联`}
+                        onClick={() => removeRelationMutation.mutate(relation.id)}
+                        disabled={removeRelationMutation.isPending}
+                        className="ui-btn-ghost shrink-0 px-3"
+                      >
+                        移除
+                      </button>
+                    </div>
+                  )
+                })}
+                <div className="flex gap-2">
+                  <select
+                    value={relationTargetID}
+                    onChange={(event) => setRelationTargetID(event.target.value)}
+                    className="ui-input min-w-0 flex-1"
+                  >
+                    <option value="">关联另一条记忆…</option>
+                    {relationCandidates.map((item) => (
+                      <option key={item.id} value={item.id}>{item.title}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => createRelationMutation.mutate()}
+                    disabled={!relationTargetID || createRelationMutation.isPending}
+                    className="ui-btn-secondary shrink-0"
+                  >
+                    关联
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
                 <div className="type-title text-nesio-ink">相关记忆（自动关联）</div>
                 {relatedItems.length === 0 && (
-                  <div className="type-body text-nesio-muted">暂无关联记忆。</div>
+                  <div className="type-body text-nesio-muted">暂无自动关联记忆。</div>
                 )}
                 {relatedItems.map((item) => (
                   <button
