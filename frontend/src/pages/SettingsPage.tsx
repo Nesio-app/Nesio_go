@@ -1,11 +1,12 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import {
-  IconSun, IconShield, IconGift, IconHelp, IconBulb, IconChevronRight,
+  IconSun, IconShield, IconGift, IconHelp, IconChevronRight,
   IconSettings, IconArrowLeft, IconMapPin, IconHeart, IconSparkles, IconActivity
 } from '../icons'
-import { connectors as connectorsApi, dailyBriefs, dataExport, gmail } from '../api/client'
+import { connectors as connectorsApi, dailyBriefs, dataExport, gmail, user as userApi, type UserProfile } from '../api/client'
+import { clearOfflineDataForCurrentUser } from '../api/offlineQueue'
 
 interface VisionPlugin {
   recognizeText(options: { base64Image: string }): Promise<{ text: string; lines: string[] }>
@@ -46,7 +47,6 @@ const menuItems = [
   { icon: IconShield, label: '数据与隐私' },
   { icon: IconGift, label: '会员 · Pro' },
   { icon: IconHelp, label: '帮助与反馈' },
-  { icon: IconBulb, label: 'Lab' },
 ]
 
 interface Props {
@@ -58,10 +58,22 @@ interface Props {
 }
 
 export default function SettingsPage({ onBack, themeMode, palette, onThemeChange, onPaletteChange }: Props) {
+  const queryClient = useQueryClient()
   const nativeVisionInputRef = useRef<HTMLInputElement>(null)
   const [nativeMode, setNativeMode] = useState<'ocr' | 'vision' | null>(null)
   const [deviceStatus, setDeviceStatus] = useState('尚未检查设备能力')
   const [nativeEvidence, setNativeEvidence] = useState('')
+  const [displayNameDraft, setDisplayNameDraft] = useState('')
+  const [timezoneDraft, setTimezoneDraft] = useState('Asia/Shanghai')
+  const [localeDraft, setLocaleDraft] = useState<'zh' | 'en'>('zh')
+  const [accountMessage, setAccountMessage] = useState('')
+  const [accountError, setAccountError] = useState('')
+  const [deletePassword, setDeletePassword] = useState('')
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false)
+  const profileQuery = useQuery({
+    queryKey: ['me'],
+    queryFn: async () => (await userApi.me()).data as UserProfile,
+  })
   const connectorListQuery = useQuery({
     queryKey: ['connectors'],
     queryFn: async () => {
@@ -77,6 +89,54 @@ export default function SettingsPage({ onBack, themeMode, palette, onThemeChange
     },
   })
   const connectedProviderSet = new Set((connectorListQuery.data ?? []).filter((c) => c.is_active).map((c) => c.provider))
+
+  useEffect(() => {
+    const profile = profileQuery.data
+    if (!profile) {
+      return
+    }
+    setDisplayNameDraft(profile.display_name)
+    setTimezoneDraft(profile.timezone)
+    setLocaleDraft(profile.locale)
+  }, [profileQuery.data?.display_name, profileQuery.data?.locale, profileQuery.data?.timezone])
+
+  const updateProfileMutation = useMutation({
+    mutationFn: async () => {
+      const response = await userApi.update({
+        display_name: displayNameDraft,
+        timezone: timezoneDraft,
+        locale: localeDraft,
+      })
+      return response.data as UserProfile
+    },
+    onSuccess: (profile) => {
+      queryClient.setQueryData(['me'], profile)
+      setAccountError('')
+      setAccountMessage('账号设置已保存。')
+    },
+    onError: () => {
+      setAccountMessage('')
+      setAccountError('账号设置保存失败，请检查时区后重试。')
+    },
+  })
+
+  const deleteAccountMutation = useMutation({
+    mutationFn: async () => {
+      await userApi.remove(deletePassword)
+    },
+    onSuccess: async () => {
+      await clearOfflineDataForCurrentUser()
+      localStorage.removeItem('token')
+      window.dispatchEvent(new Event('nesio:unauthorized'))
+    },
+    onError: () => {
+      setAccountMessage('')
+      setAccountError('账号删除失败，请确认当前密码。')
+    },
+  })
+
+  const profileName = displayNameDraft.trim() || profileQuery.data?.email.split('@')[0] || '我'
+  const profileInitial = Array.from(profileName)[0]?.toUpperCase() || '我'
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -232,6 +292,22 @@ export default function SettingsPage({ onBack, themeMode, palette, onThemeChange
     setDeviceStatus(`今日步数 ${steps.steps}`)
   }
 
+  const logout = async () => {
+    await clearOfflineDataForCurrentUser()
+    localStorage.removeItem('token')
+    window.dispatchEvent(new Event('nesio:unauthorized'))
+  }
+
+  const confirmAccountDeletion = () => {
+    if (!deletePassword.trim() || deleteAccountMutation.isPending) {
+      return
+    }
+    if (!window.confirm('删除账号会永久移除所有云端数据，且无法恢复。确定继续吗？')) {
+      return
+    }
+    deleteAccountMutation.mutate()
+  }
+
   return (
     <div className="px-5 pt-6 pb-4 space-y-6">
       {/* Header */}
@@ -251,9 +327,9 @@ export default function SettingsPage({ onBack, themeMode, palette, onThemeChange
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-14 h-14 rounded-full bg-nesio-accentSoft overflow-hidden flex items-center justify-center">
-            <span className="text-xl font-bold text-nesio-accent">婧</span>
+            <span className="text-xl font-bold text-nesio-accent">{profileInitial}</span>
           </div>
-          <span className="text-xl font-bold text-nesio-ink">婧</span>
+          <span className="text-xl font-bold text-nesio-ink">{profileName}</span>
           <IconChevronRight className="w-5 h-5 text-nesio-muted" />
         </div>
         <button
@@ -262,6 +338,85 @@ export default function SettingsPage({ onBack, themeMode, palette, onThemeChange
         >
           返回今天
         </button>
+      </div>
+
+      <div className="nesio-card p-4 space-y-3">
+        <div className="text-sm font-semibold text-nesio-ink">账号</div>
+        <div className="text-sm text-nesio-muted">{profileQuery.data?.email ?? '正在读取账号信息...'}</div>
+        <label className="block">
+          <span className="type-caption text-nesio-muted">显示名称</span>
+          <input
+            value={displayNameDraft}
+            onChange={(event) => setDisplayNameDraft(event.target.value)}
+            maxLength={80}
+            className="ui-input mt-1"
+            placeholder="例如：念念"
+          />
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="type-caption text-nesio-muted">时区</span>
+            <select value={timezoneDraft} onChange={(event) => setTimezoneDraft(event.target.value)} className="ui-input mt-1">
+              <option value="Asia/Shanghai">中国标准时间</option>
+              <option value="Asia/Tokyo">日本标准时间</option>
+              <option value="Europe/London">英国时间</option>
+              <option value="America/New_York">纽约时间</option>
+              <option value="America/Los_Angeles">洛杉矶时间</option>
+              <option value="UTC">UTC</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="type-caption text-nesio-muted">语言</span>
+            <select value={localeDraft} onChange={(event) => setLocaleDraft(event.target.value as 'zh' | 'en')} className="ui-input mt-1">
+              <option value="zh">中文</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+        </div>
+        {accountError && <p className="ui-state-error">{accountError}</p>}
+        {accountMessage && <p className="ui-state-success">{accountMessage}</p>}
+        <button
+          type="button"
+          onClick={() => updateProfileMutation.mutate()}
+          disabled={profileQuery.isLoading || updateProfileMutation.isPending}
+          className="ui-btn-primary w-full"
+        >
+          {updateProfileMutation.isPending ? '保存中...' : '保存账号设置'}
+        </button>
+        <button type="button" onClick={() => void logout()} className="ui-btn-secondary w-full">
+          退出登录
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setShowDeleteAccount((visible) => !visible)
+            setAccountError('')
+          }}
+          className="ui-btn-ghost w-full text-red-600"
+        >
+          {showDeleteAccount ? '取消删除账号' : '删除账号'}
+        </button>
+        {showDeleteAccount && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-3 space-y-2">
+            <p className="type-caption text-red-700">此操作会永久删除云端数据，无法恢复。</p>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={deletePassword}
+              onChange={(event) => setDeletePassword(event.target.value)}
+              placeholder="输入当前密码确认"
+              className="ui-input"
+            />
+            <button
+              type="button"
+              onClick={confirmAccountDeletion}
+              disabled={!deletePassword.trim() || deleteAccountMutation.isPending}
+              className="ui-btn w-full bg-red-600 text-white"
+            >
+              {deleteAccountMutation.isPending ? '删除中...' : '永久删除账号'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Connectors */}

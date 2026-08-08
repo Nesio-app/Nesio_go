@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   IconCloud, IconMic, IconPlus, IconX
 } from '../icons'
-import { dailyBriefs, extraction, intake, mention, reminders, search, today } from '../api/client'
+import { dailyBriefs, extraction, intake, mention, reminders, search, today, user } from '../api/client'
 
 interface TodayCard {
   id: string
@@ -152,9 +152,15 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       return response.data as TodayResponse
     },
   })
+  const profileQuery = useQuery({
+    queryKey: ['me'],
+    queryFn: async () => (await user.me()).data as { display_name: string; email: string },
+  })
 
   const cards = data?.cards ?? []
   const primaryCard = cards[0]
+  const displayName = profileQuery.data?.display_name.trim() || profileQuery.data?.email.split('@')[0] || '你'
+  const displayInitial = Array.from(displayName)[0]?.toUpperCase() || '你'
   const briefQuery = useQuery({
     queryKey: ['daily-brief-today'],
     queryFn: async () => {
@@ -418,7 +424,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
           className="ui-icon-btn rounded-full bg-nesio-accentSoft overflow-hidden"
         >
           <div className="w-full h-full bg-nesio-accentLight flex items-center justify-center">
-            <span className="text-sm font-bold text-nesio-accent">婧</span>
+            <span className="text-sm font-bold text-nesio-accent">{displayInitial}</span>
           </div>
         </button>
       </div>
@@ -426,7 +432,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       {/* Greeting */}
       <div>
         <h1 className="type-h1 text-nesio-ink">
-          婧,晚上好。今天有 {cards.length} 条待处理内容，先看最重要的一条。
+          {displayName}，晚上好。今天有 {cards.length} 条待处理内容，先看最重要的一条。
         </h1>
       </div>
 

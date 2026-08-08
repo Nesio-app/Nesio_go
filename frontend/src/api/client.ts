@@ -1,5 +1,5 @@
 import axios, { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
-import { enqueueWriteRequest } from './offlineQueue'
+import { clearOfflineDataForCurrentUser, enqueueWriteRequest } from './offlineQueue'
 
 const apiOrigin = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 export const apiBaseURL = `${apiOrigin}/api/v1`
@@ -42,6 +42,7 @@ api.interceptors.response.use(
   (res: AxiosResponse) => res,
   (err: { response?: { status?: number } }) => {
     if (err.response?.status === 401) {
+      void clearOfflineDataForCurrentUser()
       localStorage.removeItem('token')
       window.dispatchEvent(new Event('nesio:unauthorized'))
     }
@@ -278,8 +279,18 @@ export const relations = {
 }
 
 export const user = {
-  me: () => api.get('/me'),
-  update: (data: any) => api.patch('/me', data),
+  me: () => api.get<UserProfile>('/me'),
+  update: (data: Partial<Pick<UserProfile, 'display_name' | 'timezone' | 'locale'>>) => api.patch<UserProfile>('/me', data),
+  remove: (password: string) => api.delete('/me', { data: { password } }),
+}
+
+export interface UserProfile {
+  id: string
+  email: string
+  display_name: string
+  timezone: string
+  locale: 'zh' | 'en'
+  created_at: string
 }
 
 export const dataExport = {

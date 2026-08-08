@@ -70,10 +70,12 @@ CREATE TABLE IF NOT EXISTS users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     email text UNIQUE NOT NULL,
     password_hash text,
+    display_name text NOT NULL DEFAULT '',
     timezone text NOT NULL DEFAULT 'Asia/Shanghai',
     locale text NOT NULL DEFAULT 'zh',
     created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
 	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

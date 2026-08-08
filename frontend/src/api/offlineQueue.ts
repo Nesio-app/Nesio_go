@@ -170,6 +170,26 @@ export async function getPendingItemCaptureCount(): Promise<number> {
   }
 }
 
+export async function clearOfflineDataForCurrentUser(): Promise<void> {
+  writeQueue([])
+
+  const ownerID = getCurrentOwnerID()
+  if (!ownerID) {
+    announceQueueUpdate()
+    return
+  }
+
+  try {
+    const captures = await listItemCaptures(ownerID)
+    for (const capture of captures) {
+      await deleteItemCapture(capture.id)
+    }
+  } catch {
+    // The next browser cleanup can retry; never block a logout or account deletion.
+  }
+  announceQueueUpdate()
+}
+
 async function flushJSONWriteQueue() {
   const entries = readQueue()
   if (entries.length === 0) {

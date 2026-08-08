@@ -155,6 +155,7 @@ func (s *Server) registerRoutes() {
 	// User
 	api.GET("/me", s.handleGetMe)
 	api.PATCH("/me", s.handleUpdateMe)
+	api.DELETE("/me", s.handleDeleteMe)
 
 	// Additional compatibility aliases
 	api.GET("/medicine", s.handleListMedications)
