@@ -305,6 +305,14 @@ CREATE TABLE IF NOT EXISTS energy_readings (
     is_weekend boolean NOT NULL DEFAULT false
 );
 
+CREATE TABLE IF NOT EXISTS mood_entries (
+	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+	mood text NOT NULL,
+	occurred_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_mood_entries_user_time ON mood_entries(user_id, occurred_at DESC);
+
 CREATE TABLE IF NOT EXISTS memory_embeddings (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid REFERENCES users(id) ON DELETE CASCADE,

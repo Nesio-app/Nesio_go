@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   IconCloud, IconMic, IconPlus
 } from '../icons'
-import { dailyBriefs, extraction, intake, mention, reminders, search, tasks, today, user } from '../api/client'
+import { dailyBriefs, extraction, intake, mention, moods, reminders, search, tasks, today, user } from '../api/client'
 
 interface TodayCard {
   id: string
@@ -186,6 +186,10 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
     queryKey: ['focus-tasks'],
     queryFn: async () => (await tasks.list('active')).data as FocusTask[],
   })
+  const latestMoodQuery = useQuery({
+    queryKey: ['latest-mood'],
+    queryFn: async () => (await moods.list(1)).data,
+  })
 
   const intakeMutation = useMutation({
     mutationFn: async (text: string) => {
@@ -326,6 +330,19 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       setSaveTone('error')
     },
   })
+  const moodMutation = useMutation({
+    mutationFn: async (mood: string) => {
+      await moods.create(mood)
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['latest-mood'] })
+    },
+    onError: () => {
+      setSaveMessage('心情暂时没有保存成功，请稍后重试。')
+      setSaveTone('error')
+    },
+  })
+  const activeFeeling = feeling || latestMoodQuery.data?.[0]?.mood || ''
 
   useEffect(() => {
     return () => {
@@ -664,9 +681,14 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
               {['平静', '焦虑', '疲惫', '充满能量'].map((m) => (
                 <button
                   key={m}
-                  onClick={() => setFeeling(m)}
+                  type="button"
+                  onClick={() => {
+                    setFeeling(m)
+                    moodMutation.mutate(m)
+                  }}
+                  disabled={moodMutation.isPending}
                   className={`ui-chip transition ${
-                    feeling === m
+                    activeFeeling === m
                       ? 'ui-chip-active'
                       : ''
                   }`}

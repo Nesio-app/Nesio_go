@@ -222,6 +222,11 @@ export const medications = {
     api.post('/medications', data),
 }
 
+export const moods = {
+  list: (limit = 30) => api.get<Array<{ id: string; mood: string; occurred_at: string }>>('/moods', { params: { limit } }),
+  create: (mood: string) => api.post<{ id: string; mood: string; occurred_at: string }>('/moods', { mood }),
+}
+
 export const medicine = {
   list: () => api.get('/medicine'),
   ocr: (data: { name: string; dosage?: string; frequency?: string; start_date?: string; end_date?: string; image_url?: string }) =>
