@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -29,13 +30,16 @@ func New(ctx context.Context, dbURL, redisURL string) (*Store, error) {
 
 	redisOptions, err := parseRedisOptions(redisURL)
 	if err != nil {
-		db.Close()
+		if closeErr := db.Close(); closeErr != nil {
+			return nil, fmt.Errorf("parse redis URL: %w; close database: %v", err, closeErr)
+		}
 		return nil, fmt.Errorf("parse redis URL: %w", err)
 	}
 	rdb := redis.NewClient(redisOptions)
 	if err := rdb.Ping(ctx).Err(); err != nil {
-		rdb.Close()
-		db.Close()
+		if closeErr := errors.Join(rdb.Close(), db.Close()); closeErr != nil {
+			return nil, fmt.Errorf("connect redis: %w; cleanup: %v", err, closeErr)
+		}
 		return nil, fmt.Errorf("connect redis: %w", err)
 	}
 
@@ -50,10 +54,14 @@ func parseRedisOptions(redisURL string) (*redis.Options, error) {
 }
 
 func (s *Store) Close() error {
+	var closeErr error
 	if s.RDB != nil {
-		s.RDB.Close()
+		closeErr = errors.Join(closeErr, s.RDB.Close())
 	}
-	return s.DB.Close()
+	if s.DB == nil {
+		return closeErr
+	}
+	return errors.Join(closeErr, s.DB.Close())
 }
 
 func (s *Store) Migrate() error {
@@ -62,10 +70,14 @@ CREATE TABLE IF NOT EXISTS users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     email text UNIQUE NOT NULL,
     password_hash text,
+    display_name text NOT NULL DEFAULT '',
     timezone text NOT NULL DEFAULT 'Asia/Shanghai',
     locale text NOT NULL DEFAULT 'zh',
+    onboarded_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarded_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
 	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -103,6 +115,30 @@ CREATE TABLE IF NOT EXISTS life_nodes (
 );
 CREATE INDEX IF NOT EXISTS idx_nodes_user_status ON life_nodes(user_id, status, due_date);
 CREATE INDEX IF NOT EXISTS idx_nodes_user_domain ON life_nodes(user_id, domain);
+UPDATE users
+SET onboarded_at = created_at
+WHERE onboarded_at IS NULL
+  AND EXISTS (SELECT 1 FROM life_nodes WHERE life_nodes.user_id = users.id);
+
+CREATE TABLE IF NOT EXISTS assets (
+	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+	filename text NOT NULL,
+	content_type text NOT NULL,
+	byte_size bigint NOT NULL CHECK (byte_size > 0 AND byte_size <= 15728640),
+	data bytea NOT NULL,
+	created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_assets_user_created ON assets(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS node_assets (
+	node_id uuid REFERENCES life_nodes(id) ON DELETE CASCADE,
+	asset_id uuid REFERENCES assets(id) ON DELETE CASCADE,
+	role text NOT NULL DEFAULT 'attachment',
+	created_at timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (node_id, asset_id)
+);
+CREATE INDEX IF NOT EXISTS idx_node_assets_node ON node_assets(node_id, created_at);
 
 CREATE TABLE IF NOT EXISTS rooms (
 	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -268,6 +304,24 @@ CREATE TABLE IF NOT EXISTS energy_readings (
     note text,
     is_weekend boolean NOT NULL DEFAULT false
 );
+
+CREATE TABLE IF NOT EXISTS mood_entries (
+	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+	mood text NOT NULL,
+	occurred_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_mood_entries_user_time ON mood_entries(user_id, occurred_at DESC);
+
+CREATE TABLE IF NOT EXISTS push_devices (
+	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+	token text NOT NULL UNIQUE,
+	platform text NOT NULL,
+	created_at timestamptz NOT NULL DEFAULT now(),
+	updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_push_devices_user ON push_devices(user_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS memory_embeddings (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,14 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"net/http"
+	"net/url"
 	"os"
-	"bytes"
 	"strings"
 	"time"
 
@@ -238,14 +238,14 @@ func exchangeProviderOAuthCode(ctx context.Context, provider, code string) (map[
 	form.Set("client_secret", clientSecret)
 	form.Set("redirect_uri", connectorProviderRedirectURI(provider))
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, bytes.NewBufferString(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, bytes.NewBufferString(form.Encode())) // #nosec G704 -- Token endpoint is deployment-controlled and selected by a fixed provider map.
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) // #nosec G704 -- Request target is a configured OAuth token endpoint.
 	if err != nil {
 		return nil, err
 	}

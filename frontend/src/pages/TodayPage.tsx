@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  IconCloud, IconMic, IconPlus, IconX
+  IconCloud, IconMic, IconPlus
 } from '../icons'
-import { dailyBriefs, extraction, intake, mention, reminders, search, today } from '../api/client'
+import { dailyBriefs, extraction, intake, mention, moods, reminders, search, tasks, today, user } from '../api/client'
 
 interface TodayCard {
   id: string
@@ -16,6 +16,9 @@ interface TodayCard {
 interface TodayResponse {
   cards: TodayCard[]
   local_day: string
+  receipt?: {
+    saved_count: number
+  }
 }
 
 interface Props {
@@ -37,6 +40,12 @@ interface MentionResult {
   id: string
   type: string
   title: string
+}
+
+interface FocusTask {
+  id: string
+  title: string
+  due_date?: string | null
 }
 
 interface SpeechRecognitionResultLike {
@@ -139,6 +148,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
   const [saveMessage, setSaveMessage] = useState('')
   const [saveTone, setSaveTone] = useState<'info' | 'success' | 'error'>('info')
   const [intakeHint, setIntakeHint] = useState('')
+  const [repeatMode, setRepeatMode] = useState<'none' | 'daily' | 'weekly'>('none')
   const [searchResults, setSearchResults] = useState<Array<{ id: string; title: string; type: string }>>([])
   const [mentionResults, setMentionResults] = useState<MentionResult[]>([])
   const [isListening, setIsListening] = useState(false)
@@ -152,15 +162,34 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       return response.data as TodayResponse
     },
   })
+  const profileQuery = useQuery({
+    queryKey: ['me'],
+    queryFn: async () => (await user.me()).data as { display_name: string; email: string },
+  })
 
   const cards = data?.cards ?? []
-  const primaryCard = cards[0]
+  const focusCards = cards.slice(0, 3)
+  const primaryCard = focusCards[0]
+  const savedCount = data?.receipt?.saved_count ?? 0
+  const displayName = profileQuery.data?.display_name.trim() || profileQuery.data?.email.split('@')[0] || '你'
+  const displayInitial = Array.from(displayName)[0]?.toUpperCase() || '你'
+  const hour = new Date().getHours()
+  const greeting = hour >= 21 ? '晚上好' : hour >= 12 ? '下午好' : '早上好'
+  const receipt = savedCount > 0 ? `我已替你记着 ${savedCount} 条。` : '我在。记点什么，我替你记着。'
   const briefQuery = useQuery({
     queryKey: ['daily-brief-today'],
     queryFn: async () => {
       const response = await dailyBriefs.today()
       return response.data as { content: string }
     },
+  })
+  const focusTasksQuery = useQuery({
+    queryKey: ['focus-tasks'],
+    queryFn: async () => (await tasks.list('active')).data as FocusTask[],
+  })
+  const latestMoodQuery = useQuery({
+    queryKey: ['latest-mood'],
+    queryFn: async () => (await moods.list(1)).data,
   })
 
   const intakeMutation = useMutation({
@@ -234,10 +263,19 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
   })
 
   const reminderMutation = useMutation({
-    mutationFn: async ({ title, remindAt }: { title: string; remindAt: string }) => {
-      await reminders.create({ title, remind_at: remindAt, source: 'capture_bar' })
+    mutationFn: async ({
+      title,
+      remindAt,
+      repeatRule,
+    }: {
+      title: string
+      remindAt: string
+      repeatRule?: { every_days?: number; weekdays?: number[] }
+    }) => {
+      await reminders.create({ title, remind_at: remindAt, source: 'capture_bar', repeat_rule: repeatRule })
     },
     onSuccess: async () => {
+      setRepeatMode('none')
       setSaveMessage('提醒已创建。')
       setSaveTone('success')
       await Promise.all([
@@ -250,6 +288,71 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       setSaveTone('error')
     },
   })
+
+  const dismissCardMutation = useMutation({
+    mutationFn: async (cardId: string) => {
+      await today.dismiss(cardId)
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['today-cards'] })
+    },
+    onError: () => {
+      setSaveMessage('暂时无法隐藏这条内容，请稍后重试。')
+      setSaveTone('error')
+    },
+  })
+  const doneCardMutation = useMutation({
+    mutationFn: async (cardId: string) => {
+      await today.done(cardId)
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['today-cards'] })
+    },
+    onError: () => {
+      setSaveMessage('暂时无法完成这条内容，请稍后重试。')
+      setSaveTone('error')
+    },
+  })
+  const muteCardMutation = useMutation({
+    mutationFn: async (cardId: string) => {
+      await today.mute(cardId)
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['today-cards'] })
+    },
+    onError: () => {
+      setSaveMessage('暂时无法隐藏同类提醒，请稍后重试。')
+      setSaveTone('error')
+    },
+  })
+  const completeTaskMutation = useMutation({
+    mutationFn: async (taskID: string) => {
+      await tasks.update(taskID, { status: 'done' })
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['focus-tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['today-cards'] }),
+      ])
+    },
+    onError: () => {
+      setSaveMessage('暂时无法完成这个任务，请稍后重试。')
+      setSaveTone('error')
+    },
+  })
+  const moodMutation = useMutation({
+    mutationFn: async (mood: string) => {
+      await moods.create(mood)
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['latest-mood'] })
+    },
+    onError: () => {
+      setSaveMessage('心情暂时没有保存成功，请稍后重试。')
+      setSaveTone('error')
+    },
+  })
+  const activeFeeling = feeling || latestMoodQuery.data?.[0]?.mood || ''
 
   useEffect(() => {
     return () => {
@@ -321,7 +424,12 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       setSaveTone('info')
       return
     }
-    reminderMutation.mutate({ title, remindAt: remindAt.toISOString() })
+    const repeatRule = repeatMode === 'daily'
+      ? { every_days: 1 }
+      : repeatMode === 'weekly'
+        ? { weekdays: [remindAt.getDay()] }
+        : undefined
+    reminderMutation.mutate({ title, remindAt: remindAt.toISOString(), repeatRule })
   }
 
   const hasReminderHint = Boolean(inferReminderAt(taskTitle.trim()))
@@ -396,7 +504,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
         {/* 天气 */}
         <div className="flex items-center gap-2 bg-white rounded-full px-3 py-1.5 shadow-card">
           <IconCloud className="w-4 h-4 text-nesio-muted" />
-          <span className="text-sm text-nesio-ink">26°</span>
+          <span className="text-sm text-nesio-ink">天气待连接</span>
         </div>
 
         {/* 右上角头像 - 点击进入设置页 */}
@@ -405,7 +513,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
           className="ui-icon-btn rounded-full bg-nesio-accentSoft overflow-hidden"
         >
           <div className="w-full h-full bg-nesio-accentLight flex items-center justify-center">
-            <span className="text-sm font-bold text-nesio-accent">婧</span>
+            <span className="text-sm font-bold text-nesio-accent">{displayInitial}</span>
           </div>
         </button>
       </div>
@@ -413,7 +521,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       {/* Greeting */}
       <div>
         <h1 className="type-h1 text-nesio-ink">
-          婧,晚上好。今天有 {cards.length} 条待处理内容，先看最重要的一条。
+          {displayName}，{greeting}。{receipt}{focusCards.length > 0 ? ` 今天有 ${focusCards.length} 条到点内容。` : ' 今天没有到点的事。'}
         </h1>
       </div>
 
@@ -426,15 +534,64 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
           </svg>
         </div>
         <div className="flex-1 min-w-0">
-          <div className="type-title text-nesio-ink">{primaryCard?.title ?? '今天这一段'}</div>
+          <div className="type-title text-nesio-ink">{primaryCard?.title ?? '✓ 没有到点的事'}</div>
           <div className="type-caption text-nesio-muted truncate">
             {isLoading ? '正在同步今天卡片...' : briefQuery.data?.content ?? primaryCard?.body ?? `本地日历日 ${data?.local_day ?? '--'}`}
           </div>
         </div>
-        <svg className="w-5 h-5 text-nesio-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M9 18l6-6-6-6"/>
-        </svg>
+        {primaryCard && (
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => doneCardMutation.mutate(primaryCard.id)}
+              disabled={doneCardMutation.isPending}
+              className="ui-chip ui-chip-active"
+            >
+              完成
+            </button>
+            <button
+              type="button"
+              onClick={() => muteCardMutation.mutate(primaryCard.id)}
+              disabled={muteCardMutation.isPending}
+              className="ui-chip"
+            >
+              静音
+            </button>
+          </div>
+        )}
       </div>
+
+      <section className="ui-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="type-title text-nesio-ink">今日专注</div>
+          <div className="type-caption text-nesio-muted">最多 3 条</div>
+        </div>
+        {focusTasksQuery.isLoading && (
+          <div className="type-body text-nesio-muted">正在读取待办…</div>
+        )}
+        {!focusTasksQuery.isLoading && (focusTasksQuery.data ?? []).length === 0 && (
+          <div className="type-body text-nesio-muted">✓ 没有到点的任务。</div>
+        )}
+        {(focusTasksQuery.data ?? []).slice(0, 3).map((task) => (
+          <div key={task.id} className="flex items-center gap-3">
+            <button
+              type="button"
+              aria-label={`完成：${task.title}`}
+              onClick={() => completeTaskMutation.mutate(task.id)}
+              disabled={completeTaskMutation.isPending}
+              className="w-6 h-6 shrink-0 rounded-full border-2 border-nesio-accent text-nesio-accent disabled:opacity-50"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="type-body text-nesio-ink truncate">{task.title}</div>
+              {task.due_date && (
+                <div className="type-caption text-nesio-muted mt-1">
+                  截止：{new Date(task.due_date).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </section>
 
       {/* Input */}
       <div className="flex items-center gap-3">
@@ -488,6 +645,25 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
           )}
         </div>
       )}
+      {hasReminderHint && (
+        <div className="pl-14 flex flex-wrap items-center gap-2">
+          <span className="type-caption text-nesio-muted">重复</span>
+          {([
+            { key: 'none', label: '不重复' },
+            { key: 'daily', label: '每天' },
+            { key: 'weekly', label: '每周' },
+          ] as const).map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              onClick={() => setRepeatMode(option.key)}
+              className={`ui-chip ${repeatMode === option.key ? 'ui-chip-active' : ''}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {mentionResults.length > 0 && (
         <div className="pl-14 flex flex-wrap gap-2">
@@ -539,9 +715,14 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
               {['平静', '焦虑', '疲惫', '充满能量'].map((m) => (
                 <button
                   key={m}
-                  onClick={() => setFeeling(m)}
+                  type="button"
+                  onClick={() => {
+                    setFeeling(m)
+                    moodMutation.mutate(m)
+                  }}
+                  disabled={moodMutation.isPending}
                   className={`ui-chip transition ${
-                    feeling === m
+                    activeFeeling === m
                       ? 'ui-chip-active'
                       : ''
                   }`}
@@ -553,7 +734,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
           </div>
         </div>
 
-        {cards.slice(1, 4).map((card) => {
+        {focusCards.slice(1).map((card) => {
           const safeBody = sanitizeBodyForDisplay(card.body)
           return (
           <div key={card.id} className="flex gap-3">
@@ -564,15 +745,38 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
                 </svg>
               </div>
             </div>
-            <div className="flex-1 flex items-start justify-between gap-3">
+            <div className="flex-1 min-w-0">
               <div>
                 <div className="type-caption text-nesio-accent font-medium">{card.slot} · 严重度 {card.severity}</div>
                 <div className="type-title text-nesio-ink mt-0.5">{card.title}</div>
                 {safeBody && <div className="type-body text-nesio-muted mt-1">{safeBody}</div>}
               </div>
-              <button className="w-6 h-6 rounded-full bg-nesio-icon-bg flex items-center justify-center text-nesio-muted active:scale-90 transition">
-                <IconX className="w-3 h-3" />
-              </button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => doneCardMutation.mutate(card.id)}
+                  disabled={doneCardMutation.isPending}
+                  className="ui-btn-secondary px-3"
+                >
+                  完成
+                </button>
+                <button
+                  type="button"
+                  onClick={() => muteCardMutation.mutate(card.id)}
+                  disabled={muteCardMutation.isPending}
+                  className="ui-btn-ghost px-3"
+                >
+                  静音
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissCardMutation.mutate(card.id)}
+                  disabled={dismissCardMutation.isPending}
+                  className="ui-btn-ghost px-3"
+                >
+                  隐藏
+                </button>
+              </div>
             </div>
           </div>
           )

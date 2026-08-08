@@ -58,6 +58,10 @@ func (s *Server) registerRoutes() {
 	api := s.e.Group("/api/v1")
 	api.Use(middleware.JWTAuth)
 
+	// Authenticated asset storage
+	api.POST("/assets", s.handleUploadAsset)
+	api.GET("/assets/:id", s.handleGetAsset)
+
 	// Today
 	api.GET("/today", s.handleGetToday)
 	api.POST("/cards/:id/dismiss", s.handleDismissCard)
@@ -100,6 +104,10 @@ func (s *Server) registerRoutes() {
 	api.POST("/reminders/:id/done", s.handleDoneReminder)
 	api.GET("/medications", s.handleListMedications)
 	api.POST("/medications", s.handleCreateMedication)
+	api.GET("/moods", s.handleListMoods)
+	api.POST("/moods", s.handleCreateMood)
+	api.POST("/push/devices", s.handleRegisterPushDevice)
+	api.DELETE("/push/devices", s.handleDeletePushDevice)
 	api.GET("/daily-briefs/today", s.handleGetDailyBrief)
 	api.POST("/daily-briefs/generate", s.handleGenerateDailyBrief)
 
@@ -110,6 +118,7 @@ func (s *Server) registerRoutes() {
 	// Search and relations (3.0 foundation)
 	api.GET("/search", s.handleSearch)
 	api.GET("/nodes/mention", s.handleNodesMention)
+	api.GET("/nodes/:id/assets", s.handleListNodeAssets)
 	api.GET("/relations", s.handleListRelations)
 	api.POST("/relations", s.handleCreateRelation)
 	api.DELETE("/relations/:id", s.handleDeleteRelation)
@@ -151,6 +160,7 @@ func (s *Server) registerRoutes() {
 	// User
 	api.GET("/me", s.handleGetMe)
 	api.PATCH("/me", s.handleUpdateMe)
+	api.DELETE("/me", s.handleDeleteMe)
 
 	// Additional compatibility aliases
 	api.GET("/medicine", s.handleListMedications)

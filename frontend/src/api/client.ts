@@ -1,10 +1,11 @@
 import axios, { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
-import { enqueueWriteRequest } from './offlineQueue'
+import { clearOfflineDataForCurrentUser, enqueueWriteRequest } from './offlineQueue'
 
 const apiOrigin = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
+export const apiBaseURL = `${apiOrigin}/api/v1`
 
 const api = axios.create({
-  baseURL: `${apiOrigin}/api/v1`,
+  baseURL: apiBaseURL,
   headers: { 'Content-Type': 'application/json' }
 })
 
@@ -16,6 +17,12 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
   const method = (config.method ?? 'get').toLowerCase()
   if (!navigator.onLine && ['post', 'patch', 'put', 'delete'].includes(method)) {
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      return Promise.reject({
+        offlineUploadUnsupported: true,
+        message: 'File uploads are not queued until durable offline asset storage is available.',
+      })
+    }
     enqueueWriteRequest({
       url: `${config.baseURL ?? ''}${config.url ?? ''}`,
       method: method.toUpperCase(),
@@ -35,6 +42,7 @@ api.interceptors.response.use(
   (res: AxiosResponse) => res,
   (err: { response?: { status?: number } }) => {
     if (err.response?.status === 401) {
+      void clearOfflineDataForCurrentUser()
       localStorage.removeItem('token')
       window.dispatchEvent(new Event('nesio:unauthorized'))
     }
@@ -139,6 +147,20 @@ export const containers = {
   remove: (id: string) => api.delete(`/containers/${id}`),
 }
 
+export const assets = {
+  upload: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post<{ id: string; url: string }>('/assets', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
+  download: (url: string) =>
+    api.get<Blob>(url, { responseType: 'blob' }),
+  listForNode: (nodeID: string) =>
+    api.get<Array<{ id: string; filename: string; content_type: string; byte_size: number; url: string }>>(`/nodes/${nodeID}/assets`),
+}
+
 export const items = {
   list: (params?: { room?: string; container?: string; q?: string }) => api.get('/items', { params }),
   get: (id: string) => api.get(`/items/${id}`),
@@ -189,7 +211,15 @@ export const vision = {
 
 export const reminders = {
   list: () => api.get('/reminders'),
-  create: (data: { title: string; remind_at?: string; source?: string; body?: string; important?: boolean; node_id?: string }) =>
+  create: (data: {
+    title: string
+    remind_at?: string
+    source?: string
+    body?: string
+    important?: boolean
+    node_id?: string
+    repeat_rule?: { every_days?: number; every_months?: number; weekdays?: number[] }
+  }) =>
     api.post('/reminders', data),
   done: (id: string) => api.post(`/reminders/${id}/done`),
 }
@@ -198,6 +228,16 @@ export const medications = {
   list: () => api.get('/medications'),
   create: (data: { name: string; dosage?: string; frequency?: string; start_date?: string; end_date?: string; image_url?: string }) =>
     api.post('/medications', data),
+}
+
+export const moods = {
+  list: (limit = 30) => api.get<Array<{ id: string; mood: string; occurred_at: string }>>('/moods', { params: { limit } }),
+  create: (mood: string) => api.post<{ id: string; mood: string; occurred_at: string }>('/moods', { mood }),
+}
+
+export const pushDevices = {
+  register: (token: string, platform: string) => api.post('/push/devices', { token, platform }),
+  remove: (token: string) => api.delete('/push/devices', { data: { token } }),
 }
 
 export const medicine = {
@@ -259,8 +299,19 @@ export const relations = {
 }
 
 export const user = {
-  me: () => api.get('/me'),
-  update: (data: any) => api.patch('/me', data),
+  me: () => api.get<UserProfile>('/me'),
+  update: (data: Partial<Pick<UserProfile, 'display_name' | 'timezone' | 'locale'>> & { onboarding_completed?: true }) => api.patch<UserProfile>('/me', data),
+  remove: (password: string) => api.delete('/me', { data: { password } }),
+}
+
+export interface UserProfile {
+  id: string
+  email: string
+  display_name: string
+  timezone: string
+  locale: 'zh' | 'en'
+  onboarded_at?: string | null
+  created_at: string
 }
 
 export const dataExport = {

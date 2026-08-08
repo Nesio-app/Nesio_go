@@ -19,7 +19,7 @@ import (
 )
 
 const googleAuthURL = "https://accounts.google.com/o/oauth2/v2/auth"
-const googleTokenURL = "https://oauth2.googleapis.com/token"
+const googleTokenURL = "https://oauth2.googleapis.com/token" // #nosec G101 -- Public OAuth endpoint, not a credential.
 
 var gmailScopes = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email"
 
@@ -40,13 +40,13 @@ func (s *Server) handleGmailOAuthAuthorize(c echo.Context) error {
 	}
 
 	params := url.Values{
-		"client_id":       {clientID},
-		"redirect_uri":    {redirectURI},
-		"response_type":   {"code"},
-		"scope":           {gmailScopes},
-		"access_type":     {"offline"},
-		"prompt":          {"consent"},
-		"state":           {state},
+		"client_id":     {clientID},
+		"redirect_uri":  {redirectURI},
+		"response_type": {"code"},
+		"scope":         {gmailScopes},
+		"access_type":   {"offline"},
+		"prompt":        {"consent"},
+		"state":         {state},
 	}
 	authURL := googleAuthURL + "?" + params.Encode()
 	return c.JSON(http.StatusOK, map[string]string{"auth_url": authURL})
@@ -117,9 +117,9 @@ type googleTokenResponse struct {
 
 func exchangeGoogleCode(ctx context.Context, code, redirectURI string) (*googleTokenResponse, error) {
 	return doTokenRequest(ctx, url.Values{
-		"code":          {code},
-		"grant_type":    {"authorization_code"},
-		"redirect_uri":  {redirectURI},
+		"code":         {code},
+		"grant_type":   {"authorization_code"},
+		"redirect_uri": {redirectURI},
 	})
 }
 

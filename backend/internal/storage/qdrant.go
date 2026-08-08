@@ -55,7 +55,9 @@ func ensureCollectionAtURL(ctx context.Context, baseURL, collection string, vect
 	if err != nil {
 		return err
 	}
-	checkResp.Body.Close()
+	if err := checkResp.Body.Close(); err != nil {
+		return err
+	}
 
 	if checkResp.StatusCode == http.StatusOK {
 		return nil

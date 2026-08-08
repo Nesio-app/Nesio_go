@@ -1,4 +1,5 @@
 package api
+
 import (
 	"bytes"
 	"encoding/json"
@@ -93,7 +94,7 @@ func callAIService(message, tier, mode string) (*ChatResponse, error) {
 	}
 	body, _ := json.Marshal(payload)
 
-	resp, err := http.Post(aiURL+"/chat", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(aiURL+"/chat", "application/json", bytes.NewReader(body)) // #nosec G704 -- AI_SERVICE_URL is deployment-controlled configuration.
 	if err != nil {
 		return nil, err
 	}

@@ -45,6 +45,18 @@ if ('serviceWorker' in navigator) {
 }
 setupOfflineQueueSync()
 void flushQueuedRequests()
+window.addEventListener('nesio:offline-queue-updated', () => {
+  if (!navigator.onLine) {
+    return
+  }
+  void Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['items'] }),
+    queryClient.invalidateQueries({ queryKey: ['items-expiring'] }),
+    queryClient.invalidateQueries({ queryKey: ['items-documents'] }),
+    queryClient.invalidateQueries({ queryKey: ['today-cards'] }),
+    queryClient.invalidateQueries({ queryKey: ['memories'] }),
+  ])
+})
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

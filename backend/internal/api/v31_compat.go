@@ -23,6 +23,10 @@ type askRequest struct {
 	UserID   string `json:"user_id,omitempty"`
 }
 
+type askServiceRequest struct {
+	Question string `json:"question"`
+}
+
 type extractionAnalyzeRequest struct {
 	Text string `json:"text"`
 }
@@ -54,19 +58,18 @@ func (s *Server) handleAsk(c echo.Context) error {
 		aiURL = "http://ai-service:8000"
 	}
 
-	payload, _ := json.Marshal(map[string]any{
-		"message": contextText,
-		"tier":    "deep",
-		"mode":    "chat",
-	})
+	payload, err := json.Marshal(askServiceRequest{Question: contextText})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
 
-	httpReq, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/ask", bytes.NewReader(payload))
+	httpReq, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/ask", bytes.NewReader(payload)) // #nosec G704 -- AI_SERVICE_URL is deployment-controlled configuration.
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := http.DefaultClient.Do(httpReq) // #nosec G704 -- Request target is derived only from AI_SERVICE_URL.
 	if err != nil {
 		fallback, fallbackErr := callAIService(question, "standard", "chat")
 		if fallbackErr != nil {
@@ -207,11 +210,11 @@ func (s *Server) buildAskContext(c echo.Context, userID uuid.UUID, question stri
 	}
 
 	var tasks []struct {
-		ID       uuid.UUID `db:"id"`
-		Title    string    `db:"title"`
-		Body     *string   `db:"body"`
-		Status   string    `db:"status"`
-		DueDate  *time.Time `db:"due_date"`
+		ID      uuid.UUID  `db:"id"`
+		Title   string     `db:"title"`
+		Body    *string    `db:"body"`
+		Status  string     `db:"status"`
+		DueDate *time.Time `db:"due_date"`
 	}
 	if err := s.store.DB.Select(&tasks, `
 		SELECT id, title, body, status, due_date
@@ -240,11 +243,11 @@ func (s *Server) buildAskContext(c echo.Context, userID uuid.UUID, question stri
 	}
 
 	var things []struct {
-		ID    uuid.UUID `db:"id"`
-		Title string    `db:"title"`
-		Body  *string   `db:"body"`
-		Room  *string   `db:"room_name"`
-		Container *string `db:"container_name"`
+		ID        uuid.UUID `db:"id"`
+		Title     string    `db:"title"`
+		Body      *string   `db:"body"`
+		Room      *string   `db:"room_name"`
+		Container *string   `db:"container_name"`
 	}
 	if err := s.store.DB.Select(&things, `
 		SELECT n.id, n.title, n.body, r.name AS room_name, ct.name AS container_name
@@ -289,11 +292,11 @@ func (s *Server) buildAskContext(c echo.Context, userID uuid.UUID, question stri
 	}
 
 	var cards []struct {
-		ID     uuid.UUID `db:"id"`
-		Title  string    `db:"title"`
-		Body   *string   `db:"body"`
-		Slot   string    `db:"slot"`
-		Severity int     `db:"severity"`
+		ID       uuid.UUID `db:"id"`
+		Title    string    `db:"title"`
+		Body     *string   `db:"body"`
+		Slot     string    `db:"slot"`
+		Severity int       `db:"severity"`
 	}
 	if err := s.store.DB.Select(&cards, `
 		SELECT id, title, body, slot, severity
@@ -312,7 +315,7 @@ func (s *Server) buildAskContext(c echo.Context, userID uuid.UUID, question stri
 	var reminders []struct {
 		ID       uuid.UUID `db:"id"`
 		Title    string    `db:"title"`
-		RemindAt time.Time  `db:"remind_at"`
+		RemindAt time.Time `db:"remind_at"`
 	}
 	if err := s.store.DB.Select(&reminders, `
 		SELECT id, title, remind_at
@@ -402,13 +405,19 @@ func (s *Server) handleExtractionUpload(c echo.Context) error {
 
 	extracted := make([]map[string]any, 0, len(files))
 	for _, fileHeader := range files {
+		if fileHeader.Size <= 0 || fileHeader.Size > maxAssetBytes {
+			continue
+		}
 		file, openErr := fileHeader.Open()
 		if openErr != nil {
 			continue
 		}
-		content, readErr := io.ReadAll(file)
+		content, readErr := io.ReadAll(io.LimitReader(file, maxAssetBytes+1))
 		_ = file.Close()
-		if readErr != nil {
+		if readErr != nil || int64(len(content)) > maxAssetBytes {
+			continue
+		}
+		if supportedAssetContentType(fileHeader.Header.Get(echo.HeaderContentType), content) == "" {
 			continue
 		}
 
@@ -425,12 +434,23 @@ func (s *Server) handleExtractionUpload(c echo.Context) error {
 			if createErr != nil {
 				continue
 			}
+			asset, assetErr := s.persistAndLinkAsset(userID, nodeID, fileHeader.Filename, fileHeader.Header.Get(echo.HeaderContentType), "primary_image", content)
+			if assetErr != nil {
+				continue
+			}
+			if _, updateErr := s.store.DB.Exec(`UPDATE item_details SET primary_image_url = $1, updated_at = now() WHERE node_id = $2`, asset.URL, nodeID); updateErr != nil {
+				continue
+			}
+			if _, updateErr := s.store.DB.Exec(`UPDATE item_visual_fingerprints SET image_url = $1 WHERE user_id = $2 AND node_id = $3`, asset.URL, userID, nodeID); updateErr != nil {
+				continue
+			}
 			extracted = append(extracted, map[string]any{
 				"id":         nodeID,
 				"type":       "thing",
 				"name":       name,
 				"attributes": analyzed.Extraction,
 				"tags":       analyzed.Extraction["tags"],
+				"asset":      asset,
 			})
 			continue
 		}
@@ -451,12 +471,17 @@ func (s *Server) handleExtractionUpload(c echo.Context) error {
 		if createErr != nil {
 			continue
 		}
+		asset, assetErr := s.persistAndLinkAsset(userID, nodeID, fileHeader.Filename, fileHeader.Header.Get(echo.HeaderContentType), "attachment", content)
+		if assetErr != nil {
+			continue
+		}
 		extracted = append(extracted, map[string]any{
 			"id":         nodeID,
 			"type":       "mind",
 			"name":       title,
 			"attributes": map[string]any{"source": "upload", "kind": "file"},
 			"tags":       []string{"上传", "文件"},
+			"asset":      asset,
 		})
 	}
 
@@ -519,7 +544,7 @@ func (s *Server) handleMedicineReminder(c echo.Context) error {
 	}
 
 	remindAt := time.Now().Add(2 * time.Hour)
-	if err := s.createReminderAndCard(s.store.DB, userID, nil, fmt.Sprintf("吃药提醒：%s", medName), "来自 medicine reminder", remindAt, false); err != nil {
+	if _, err := s.createReminderAndCard(s.store.DB, userID, nil, fmt.Sprintf("吃药提醒：%s", medName), "来自 medicine reminder", remindAt, false); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusCreated, map[string]any{"status": "created"})

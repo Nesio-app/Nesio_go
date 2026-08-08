@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { containers, items, rooms } from '../api/client'
+import { apiBaseURL, assets, containers, items, rooms } from '../api/client'
+import { enqueueItemCapture } from '../api/offlineQueue'
 import DuplicateAlert from '../components/DuplicateAlert'
 import LocationPicker from '../components/LocationPicker'
 
@@ -11,12 +12,13 @@ interface AnalyzeResult {
 }
 
 interface Props {
+  file: File
   previewUrl: string
   result: AnalyzeResult
   onClose: () => void
 }
 
-export default function RecognitionResultPage({ previewUrl, result, onClose }: Props) {
+export default function RecognitionResultPage({ file, previewUrl, result, onClose }: Props) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(String(result.extraction?.name ?? ''))
   const [description, setDescription] = useState(String(result.extraction?.description ?? ''))
@@ -24,8 +26,11 @@ export default function RecognitionResultPage({ previewUrl, result, onClose }: P
   const [containerId, setContainerId] = useState<string>('')
   const [price, setPrice] = useState('')
   const [expiryDate, setExpiryDate] = useState(String(result.extraction?.expiry_date ?? ''))
-  const [reminderLabel, setReminderLabel] = useState('服药提醒')
+  const [reminderLabel, setReminderLabel] = useState('')
   const [shouldCreateNew, setShouldCreateNew] = useState(result.duplicates.length === 0)
+  const [saveError, setSaveError] = useState('')
+  const [saveNotice, setSaveNotice] = useState('')
+  const [captureQueued, setCaptureQueued] = useState(false)
 
   const roomsQuery = useQuery({
     queryKey: ['rooms'],
@@ -65,41 +70,79 @@ export default function RecognitionResultPage({ previewUrl, result, onClose }: P
       visual_hash: result.visual_hash,
       reminder_label: reminderLabel || undefined,
       tags: Array.isArray(extraction.tags) ? extraction.tags : ['拍照识别'],
-      primary_image_url: previewUrl,
       is_document: isDocument,
       document_type: documentType,
       document_number: documentNumber,
     }
-  }, [containerId, description, expiryDate, name, previewUrl, reminderLabel, result.extraction, result.visual_hash, roomId])
+  }, [containerId, description, expiryDate, name, reminderLabel, result.extraction, result.visual_hash, roomId])
+
+  const createItemWithUploadedImage = async (duplicateTargetItemID?: string) => {
+    if (!navigator.onLine) {
+      await enqueueItemCapture({
+        apiBaseURL,
+        file,
+        item: createPayload,
+        duplicateTargetItemID,
+      })
+      return { queued: true }
+    }
+
+    const uploadedAsset = await assets.upload(file)
+    const created = await items.create({
+      ...createPayload,
+      primary_image_url: uploadedAsset.data.url,
+    })
+    if (duplicateTargetItemID) {
+      await items.duplicate(created.data.id, duplicateTargetItemID, 1)
+    }
+    return { queued: false }
+  }
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      await items.create(createPayload)
+    mutationFn: () => createItemWithUploadedImage(),
+    onMutate: () => {
+      setSaveError('')
+      setSaveNotice('')
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
+      if (result.queued) {
+        setCaptureQueued(true)
+        setSaveNotice('照片和物品信息已保存在本机，联网后会自动同步。')
+        return
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['items'] }),
         queryClient.invalidateQueries({ queryKey: ['items-expiring'] }),
         queryClient.invalidateQueries({ queryKey: ['items-documents'] }),
       ])
       onClose()
+    },
+    onError: () => {
+      setSaveError('图片或物品保存失败，请检查网络后重试。')
     },
   })
 
   const mergeDuplicateMutation = useMutation({
-    mutationFn: async (targetItemId: string) => {
-      await items.create(createPayload).then((res) => res.data as { id: string })
-        .then(async (created) => {
-          await items.duplicate(created.id, targetItemId, 1)
-        })
+    mutationFn: (targetItemId: string) => createItemWithUploadedImage(targetItemId),
+    onMutate: () => {
+      setSaveError('')
+      setSaveNotice('')
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
+      if (result.queued) {
+        setCaptureQueued(true)
+        setSaveNotice('照片和合并操作已保存在本机，联网后会自动同步。')
+        return
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['items'] }),
         queryClient.invalidateQueries({ queryKey: ['items-expiring'] }),
         queryClient.invalidateQueries({ queryKey: ['items-documents'] }),
       ])
       onClose()
+    },
+    onError: () => {
+      setSaveError('图片或重复物品合并失败，请检查网络后重试。')
     },
   })
 
@@ -164,18 +207,20 @@ export default function RecognitionResultPage({ previewUrl, result, onClose }: P
               onUpdate={(targetItemId) => mergeDuplicateMutation.mutate(targetItemId)}
               onCreateNew={() => setShouldCreateNew(true)}
               onCancel={onClose}
-              isPending={mergeDuplicateMutation.isPending}
+              isPending={captureQueued || mergeDuplicateMutation.isPending}
             />
           )}
         </section>
 
         <button
           onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending || mergeDuplicateMutation.isPending || (!shouldCreateNew && result.duplicates.length > 0)}
+          disabled={captureQueued || saveMutation.isPending || mergeDuplicateMutation.isPending || (!shouldCreateNew && result.duplicates.length > 0)}
           className="ui-btn-primary w-full"
         >
-          {saveMutation.isPending ? '保存中...' : shouldCreateNew ? '保存物品' : '请选择“更新现有记录”或“这是新的”'}
+          {captureQueued ? '等待联网同步' : saveMutation.isPending ? '保存中...' : shouldCreateNew ? '保存物品' : '请选择“更新现有记录”或“这是新的”'}
         </button>
+        {saveError && <p className="ui-state-error">{saveError}</p>}
+        {saveNotice && <p className="ui-state-success">{saveNotice}</p>}
       </div>
     </div>
   )

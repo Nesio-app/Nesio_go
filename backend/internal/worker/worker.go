@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Nesio-app/Nesio_go/internal/connector"
+	"github.com/Nesio-app/Nesio_go/internal/models"
 	"github.com/Nesio-app/Nesio_go/internal/storage"
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
@@ -17,10 +18,10 @@ import (
 
 const (
 	taskDailyMaintenance = "maintenance:daily"
-	taskDailyBrief      = "maintenance:daily_brief"
-	taskSyncConnectors  = "maintenance:sync_connectors"
-	taskCheckReminders  = "maintenance:check_reminders"
-	taskArchiveOld      = "maintenance:archive_old"
+	taskDailyBrief       = "maintenance:daily_brief"
+	taskSyncConnectors   = "maintenance:sync_connectors"
+	taskCheckReminders   = "maintenance:check_reminders"
+	taskArchiveOld       = "maintenance:archive_old"
 )
 
 type maintenancePayload struct{}
@@ -179,18 +180,21 @@ func (w *Worker) runConnectorSyncJob(ctx context.Context) error {
 
 func (w *Worker) runCheckRemindersJob(ctx context.Context) error {
 	type reminderRow struct {
-		ID       uuid.UUID `db:"id"`
-		UserID   uuid.UUID `db:"user_id"`
-		NodeID   *uuid.UUID `db:"node_id"`
-		Title    string    `db:"title"`
-		RemindAt time.Time `db:"remind_at"`
+		ID         uuid.UUID      `db:"id"`
+		UserID     uuid.UUID      `db:"user_id"`
+		NodeID     *uuid.UUID     `db:"node_id"`
+		Title      string         `db:"title"`
+		RemindAt   time.Time      `db:"remind_at"`
+		RepeatRule models.JSONMap `db:"repeat_rule"`
+		Timezone   string         `db:"timezone"`
 	}
 
 	rows := make([]reminderRow, 0)
 	err := w.store.DB.SelectContext(ctx, &rows, `
-		SELECT id, user_id, node_id, title, remind_at
-		FROM reminders
-		WHERE is_done = false
+		SELECT r.id, r.user_id, r.node_id, r.title, r.remind_at, r.repeat_rule, u.timezone
+		FROM reminders r
+		JOIN users u ON u.id = r.user_id
+		WHERE r.is_done = false
 		  AND remind_at <= NOW()
 		ORDER BY remind_at ASC
 		LIMIT 200
@@ -200,9 +204,13 @@ func (w *Worker) runCheckRemindersJob(ctx context.Context) error {
 	}
 
 	for _, row := range rows {
-		fingerprint := "reminder-due:" + row.ID.String()
-		localDay := row.RemindAt.In(time.UTC).Format("2006-01-02")
-		body := fmt.Sprintf("提醒时间：%s", row.RemindAt.UTC().Format(time.RFC3339))
+		location, err := time.LoadLocation(row.Timezone)
+		if err != nil {
+			location = time.UTC
+		}
+		fingerprint := "reminder-due:" + row.ID.String() + ":" + row.RemindAt.UTC().Format(time.RFC3339)
+		localDay := time.Now().In(location).Format("2006-01-02")
+		body := fmt.Sprintf("提醒时间：%s", row.RemindAt.In(location).Format(time.RFC3339))
 		_, _ = w.store.DB.ExecContext(ctx, `
 			INSERT INTO today_cards (user_id, local_day, slot, node_id, title, body, severity, fingerprints)
 			SELECT $1, $2, 'guidance', $3, $4, $5, 2, $6
@@ -213,9 +221,87 @@ func (w *Worker) runCheckRemindersJob(ctx context.Context) error {
 				  AND fingerprints @> $6
 			)
 		`, row.UserID, localDay, row.NodeID, row.Title, body, pq.Array([]string{fingerprint}))
+		if next, recurring := nextReminderOccurrence(row.RemindAt, time.Now(), row.RepeatRule, location); recurring {
+			if _, err := w.store.DB.ExecContext(ctx, `
+				UPDATE reminders
+				SET remind_at = $1
+				WHERE id = $2 AND user_id = $3 AND is_done = false
+			`, next, row.ID, row.UserID); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil
+}
+
+func nextReminderOccurrence(remindAt, now time.Time, rule models.JSONMap, location *time.Location) (time.Time, bool) {
+	if len(rule) == 0 {
+		return time.Time{}, false
+	}
+	if location == nil {
+		location = time.UTC
+	}
+	now = now.In(location)
+	scheduled := remindAt.In(location)
+
+	if everyDays := numericRule(rule["every_days"]); everyDays > 0 {
+		next := scheduled.AddDate(0, 0, everyDays)
+		for !next.After(now) {
+			next = next.AddDate(0, 0, everyDays)
+		}
+		return next.UTC(), true
+	}
+	if everyMonths := numericRule(rule["every_months"]); everyMonths > 0 {
+		next := scheduled.AddDate(0, everyMonths, 0)
+		for !next.After(now) {
+			next = next.AddDate(0, everyMonths, 0)
+		}
+		return next.UTC(), true
+	}
+
+	weekdays := weekdayRule(rule["weekdays"])
+	if len(weekdays) == 0 {
+		return time.Time{}, false
+	}
+	next := scheduled
+	for attempts := 0; attempts < 14; attempts++ {
+		next = next.AddDate(0, 0, 1)
+		if _, matches := weekdays[int(next.Weekday())]; matches && next.After(now) {
+			return next.UTC(), true
+		}
+	}
+	return time.Time{}, false
+}
+
+func numericRule(value any) int {
+	switch number := value.(type) {
+	case float64:
+		return int(number)
+	case float32:
+		return int(number)
+	case int:
+		return number
+	case int64:
+		return int(number)
+	default:
+		return 0
+	}
+}
+
+func weekdayRule(value any) map[int]struct{} {
+	weekdays := map[int]struct{}{}
+	values, ok := value.([]any)
+	if !ok {
+		return weekdays
+	}
+	for _, value := range values {
+		weekday := numericRule(value)
+		if weekday >= 0 && weekday <= 6 {
+			weekdays[weekday] = struct{}{}
+		}
+	}
+	return weekdays
 }
 
 func (w *Worker) runDailyMaintenance(ctx context.Context, task *asynq.Task) error {

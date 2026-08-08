@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { vision, items } from '../api/client'
+import { apiBaseURL, assets, vision, items } from '../api/client'
+import { enqueueItemCapture } from '../api/offlineQueue'
 import CameraSheet from '../components/CameraSheet'
 import CaptureBar from '../components/CaptureBar'
 
@@ -41,6 +42,10 @@ export default function CapturePage({ onClose, initialFile, onAnalyzed }: Props)
   const [selection, setSelection] = useState<CropRect | null>(null)
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [isDirectSaving, setIsDirectSaving] = useState(false)
+  const [directSaveError, setDirectSaveError] = useState('')
+  const [directSaveNotice, setDirectSaveNotice] = useState('')
+  const [directSaveQueued, setDirectSaveQueued] = useState(false)
 
   const analyzeMutation = useMutation({
     mutationFn: async (source: File) => {
@@ -73,6 +78,9 @@ export default function CapturePage({ onClose, initialFile, onAnalyzed }: Props)
     setSelection(null)
     setDragStart(null)
     setIsDragging(false)
+    setDirectSaveError('')
+    setDirectSaveNotice('')
+    setDirectSaveQueued(false)
     if (fileInputRef.current) {
       fileInputRef.current.value = ''
     }
@@ -91,6 +99,9 @@ export default function CapturePage({ onClose, initialFile, onAnalyzed }: Props)
     setSelection(null)
     setDragStart(null)
     setIsDragging(false)
+    setDirectSaveError('')
+    setDirectSaveNotice('')
+    setDirectSaveQueued(false)
   }
 
   const getRelativePoint = (clientX: number, clientY: number) => {
@@ -234,12 +245,39 @@ export default function CapturePage({ onClose, initialFile, onAnalyzed }: Props)
   }
 
   const directSave = async () => {
-    if (!file) {
+    if (!file || isDirectSaving || directSaveQueued) {
       return
     }
     const defaultName = filename.replace(/\.[^/.]+$/, '') || '新物品'
-    await items.create({ name: defaultName, tags: ['拍照', '直接保存'] })
-    onClose()
+    setIsDirectSaving(true)
+    setDirectSaveError('')
+    setDirectSaveNotice('')
+    try {
+      if (!navigator.onLine) {
+        await enqueueItemCapture({
+          apiBaseURL,
+          file,
+          item: {
+            name: defaultName,
+            tags: ['拍照', '直接保存'],
+          },
+        })
+        setDirectSaveQueued(true)
+        setDirectSaveNotice('照片已保存在本机，联网后会自动同步。')
+        return
+      }
+      const uploadedAsset = await assets.upload(file)
+      await items.create({
+        name: defaultName,
+        primary_image_url: uploadedAsset.data.url,
+        tags: ['拍照', '直接保存'],
+      })
+      onClose()
+    } catch {
+      setDirectSaveError('照片保存失败，请检查网络后重试。')
+    } finally {
+      setIsDirectSaving(false)
+    }
   }
 
   return (
@@ -298,12 +336,17 @@ export default function CapturePage({ onClose, initialFile, onAnalyzed }: Props)
             </div>
           </div>
 
+          <div className="px-5">
+            {directSaveError && <p className="ui-state-error">{directSaveError}</p>}
+            {directSaveNotice && <p className="ui-state-success">{directSaveNotice}</p>}
+          </div>
           <CaptureBar
             onDirectSave={directSave}
             onAnalyze={runAnalyze}
             onRetake={resetFile}
             analyzing={analyzeMutation.isPending}
-            disabled={!file}
+            saving={isDirectSaving}
+            disabled={!file || directSaveQueued}
           />
         </>
       )}

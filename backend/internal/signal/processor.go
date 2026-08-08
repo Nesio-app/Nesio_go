@@ -193,7 +193,7 @@ func (p *Processor) callAIForCard(signal models.Signal) (*struct {
 		return nil, err
 	}
 
-	resp, err := http.Post(aiURL+"/chat", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(aiURL+"/chat", "application/json", bytes.NewReader(body)) // #nosec G704 -- AI_SERVICE_URL is deployment-controlled configuration.
 	if err != nil {
 		return nil, err
 	}

@@ -25,6 +25,7 @@ func (s *Server) handleGetToday(c echo.Context) error {
 	}
 
 	var cards []models.TodayCard
+	var savedCount int
 	query := `
 		SELECT id, user_id, local_day, slot, node_id, title, body, severity, action_label, fingerprints, dismissed_at, created_at
 		FROM today_cards
@@ -44,7 +45,16 @@ func (s *Server) handleGetToday(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	return c.JSON(http.StatusOK, map[string]any{"cards": cards, "local_day": localDay})
+	if err := s.store.DB.Get(&savedCount, `SELECT COUNT(*) FROM life_nodes WHERE user_id = $1`, userID); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"cards":     cards,
+		"local_day": localDay,
+		"receipt": map[string]int{
+			"saved_count": savedCount,
+		},
+	})
 }
 
 func (s *Server) getUserLocalDay(userID uuid.UUID) string {
@@ -97,6 +107,12 @@ func (s *Server) handleMuteCard(c echo.Context) error {
 			VALUES ($1, $2, 'card', true)
 			ON CONFLICT (user_id, hash) DO UPDATE SET is_muted = true
 		`, userID, fp)
+	}
+	if _, err := s.store.DB.Exec(
+		"UPDATE today_cards SET dismissed_at = now() WHERE id = $1 AND user_id = $2",
+		id, userID,
+	); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 
 	return c.NoContent(http.StatusNoContent)

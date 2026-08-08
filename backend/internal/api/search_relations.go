@@ -13,6 +13,8 @@ type relationRow struct {
 	ID        uuid.UUID `db:"id" json:"id"`
 	FromNode  uuid.UUID `db:"from_node" json:"from_node"`
 	ToNode    uuid.UUID `db:"to_node" json:"to_node"`
+	FromTitle string    `db:"from_title" json:"from_title"`
+	ToTitle   string    `db:"to_title" json:"to_title"`
 	Relation  string    `db:"relation" json:"relation"`
 }
 
@@ -37,8 +39,15 @@ func (s *Server) handleCreateRelation(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
+	req.Relation = strings.TrimSpace(req.Relation)
 	if req.Relation == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "relation is required")
+	}
+	if req.FromNode == req.ToNode {
+		return echo.NewHTTPError(http.StatusBadRequest, "a node cannot relate to itself")
+	}
+	if len([]rune(req.Relation)) > 64 {
+		return echo.NewHTTPError(http.StatusBadRequest, "relation must be at most 64 characters")
 	}
 
 	var id uuid.UUID
@@ -62,7 +71,7 @@ func (s *Server) handleListRelations(c echo.Context) error {
 
 	relations := make([]relationRow, 0)
 	err := s.store.DB.Select(&relations, `
-		SELECT r.id, r.from_node, r.to_node, r.relation
+		SELECT r.id, r.from_node, r.to_node, f.title AS from_title, t.title AS to_title, r.relation
 		FROM relations r
 		JOIN life_nodes f ON f.id = r.from_node
 		JOIN life_nodes t ON t.id = r.to_node

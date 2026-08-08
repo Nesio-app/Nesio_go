@@ -13,38 +13,47 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Nesio-app/Nesio_go/internal/models"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/lib/pq"
 )
 
 type reminderItem struct {
-	ID       uuid.UUID  `db:"id" json:"id"`
-	NodeID   *uuid.UUID `db:"node_id" json:"node_id,omitempty"`
-	Title    string     `db:"title" json:"title"`
-	RemindAt time.Time  `db:"remind_at" json:"remind_at"`
-	IsDone   bool       `db:"is_done" json:"is_done"`
-	Source   *string    `db:"source" json:"source,omitempty"`
+	ID         uuid.UUID      `db:"id" json:"id"`
+	NodeID     *uuid.UUID     `db:"node_id" json:"node_id,omitempty"`
+	Title      string         `db:"title" json:"title"`
+	RemindAt   time.Time      `db:"remind_at" json:"remind_at"`
+	RepeatRule models.JSONMap `db:"repeat_rule" json:"repeat_rule,omitempty"`
+	IsDone     bool           `db:"is_done" json:"is_done"`
+	Source     *string        `db:"source" json:"source,omitempty"`
 }
 
 type createReminderRequest struct {
-	NodeID    *uuid.UUID `json:"node_id,omitempty"`
-	Title     string     `json:"title"`
-	RemindAt  *time.Time `json:"remind_at,omitempty"`
-	Source    string     `json:"source,omitempty"`
-	Body      *string    `json:"body,omitempty"`
-	Important bool       `json:"important,omitempty"`
+	NodeID     *uuid.UUID          `json:"node_id,omitempty"`
+	Title      string              `json:"title"`
+	RemindAt   *time.Time          `json:"remind_at,omitempty"`
+	Source     string              `json:"source,omitempty"`
+	Body       *string             `json:"body,omitempty"`
+	Important  bool                `json:"important,omitempty"`
+	RepeatRule *reminderRepeatRule `json:"repeat_rule,omitempty"`
+}
+
+type reminderRepeatRule struct {
+	EveryDays   *int  `json:"every_days,omitempty"`
+	EveryMonths *int  `json:"every_months,omitempty"`
+	Weekdays    []int `json:"weekdays,omitempty"`
 }
 
 type medicationItem struct {
-	ID               uuid.UUID  `db:"id" json:"id"`
-	Name             string     `db:"name" json:"name"`
-	Dosage           *string    `db:"dosage" json:"dosage,omitempty"`
-	Frequency        *string    `db:"frequency" json:"frequency,omitempty"`
-	StartDate        *time.Time `db:"start_date" json:"start_date,omitempty"`
-	EndDate          *time.Time `db:"end_date" json:"end_date,omitempty"`
-	ImageURL         *string    `db:"image_url" json:"image_url,omitempty"`
-	CreatedAt        time.Time  `db:"created_at" json:"created_at"`
+	ID        uuid.UUID  `db:"id" json:"id"`
+	Name      string     `db:"name" json:"name"`
+	Dosage    *string    `db:"dosage" json:"dosage,omitempty"`
+	Frequency *string    `db:"frequency" json:"frequency,omitempty"`
+	StartDate *time.Time `db:"start_date" json:"start_date,omitempty"`
+	EndDate   *time.Time `db:"end_date" json:"end_date,omitempty"`
+	ImageURL  *string    `db:"image_url" json:"image_url,omitempty"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
 }
 
 type createMedicationRequest struct {
@@ -57,11 +66,11 @@ type createMedicationRequest struct {
 }
 
 type dailyBrief struct {
-	ID         uuid.UUID `db:"id" json:"id"`
-	LocalDay   string    `db:"local_day" json:"local_day"`
-	Content    string    `db:"content" json:"content"`
-	AudioURL   *string   `db:"audio_url" json:"audio_url,omitempty"`
-	IsRead     bool      `db:"is_read" json:"is_read"`
+	ID          uuid.UUID `db:"id" json:"id"`
+	LocalDay    string    `db:"local_day" json:"local_day"`
+	Content     string    `db:"content" json:"content"`
+	AudioURL    *string   `db:"audio_url" json:"audio_url,omitempty"`
+	IsRead      bool      `db:"is_read" json:"is_read"`
 	GeneratedAt time.Time `db:"generated_at" json:"generated_at"`
 }
 
@@ -73,7 +82,7 @@ func (s *Server) handleListReminders(c echo.Context) error {
 	userID := c.Get("user_id").(uuid.UUID)
 	rows := make([]reminderItem, 0)
 	err := s.store.DB.Select(&rows, `
-		SELECT id, node_id, title, remind_at, is_done, source
+		SELECT id, node_id, title, remind_at, repeat_rule, is_done, source
 		FROM reminders
 		WHERE user_id = $1
 		ORDER BY remind_at ASC
@@ -99,6 +108,10 @@ func (s *Server) handleCreateReminder(c echo.Context) error {
 	if req.RemindAt != nil {
 		remindAt = *req.RemindAt
 	}
+	repeatRule, err := normalizeReminderRepeatRule(req.RepeatRule)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
 	source := req.Source
 	if source == "" {
 		source = "manual"
@@ -110,10 +123,11 @@ func (s *Server) handleCreateReminder(c echo.Context) error {
 	}
 	defer tx.Rollback()
 
-	if err := s.createReminderAndCard(tx, userID, req.NodeID, req.Title, valueOrDefault(req.Body, ""), remindAt, req.Important); err != nil {
+	reminderID, err := s.createReminderAndCard(tx, userID, req.NodeID, req.Title, valueOrDefault(req.Body, ""), remindAt, req.Important)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	if _, err := tx.Exec(`UPDATE reminders SET source = $1 WHERE user_id = $2 AND title = $3 AND remind_at = $4`, source, userID, req.Title, remindAt.UTC()); err != nil {
+	if _, err := tx.Exec(`UPDATE reminders SET source = $1, repeat_rule = $2::jsonb WHERE id = $3 AND user_id = $4`, source, repeatRule, reminderID, userID); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 
@@ -122,6 +136,48 @@ func (s *Server) handleCreateReminder(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, map[string]any{"status": "created"})
+}
+
+func normalizeReminderRepeatRule(rule *reminderRepeatRule) ([]byte, error) {
+	if rule == nil {
+		return nil, nil
+	}
+
+	kinds := 0
+	out := map[string]any{}
+	if rule.EveryDays != nil {
+		if *rule.EveryDays < 1 || *rule.EveryDays > 365 {
+			return nil, fmt.Errorf("every_days must be between 1 and 365")
+		}
+		kinds++
+		out["every_days"] = *rule.EveryDays
+	}
+	if rule.EveryMonths != nil {
+		if *rule.EveryMonths < 1 || *rule.EveryMonths > 24 {
+			return nil, fmt.Errorf("every_months must be between 1 and 24")
+		}
+		kinds++
+		out["every_months"] = *rule.EveryMonths
+	}
+	if len(rule.Weekdays) > 0 {
+		kinds++
+		seen := map[int]struct{}{}
+		weekdays := make([]int, 0, len(rule.Weekdays))
+		for _, weekday := range rule.Weekdays {
+			if weekday < 0 || weekday > 6 {
+				return nil, fmt.Errorf("weekdays must use values from 0 to 6")
+			}
+			if _, exists := seen[weekday]; !exists {
+				seen[weekday] = struct{}{}
+				weekdays = append(weekdays, weekday)
+			}
+		}
+		out["weekdays"] = weekdays
+	}
+	if kinds != 1 {
+		return nil, fmt.Errorf("repeat_rule must specify exactly one schedule")
+	}
+	return encodeJSONB(out), nil
 }
 
 func (s *Server) handleDoneReminder(c echo.Context) error {
@@ -181,7 +237,7 @@ func (s *Server) handleCreateMedication(c echo.Context) error {
 	}
 
 	if req.Frequency != nil && strings.TrimSpace(*req.Frequency) != "" {
-		_ = s.createReminderAndCard(s.store.DB, userID, nil, fmt.Sprintf("%s 用量提醒", req.Name), fmt.Sprintf("剂量：%s，频率：%s", valueOrDefault(req.Dosage, "按需"), *req.Frequency), time.Now().Add(4*time.Hour), false)
+		_, _ = s.createReminderAndCard(s.store.DB, userID, nil, fmt.Sprintf("%s 用量提醒", req.Name), fmt.Sprintf("剂量：%s，频率：%s", valueOrDefault(req.Dosage, "按需"), *req.Frequency), time.Now().Add(4*time.Hour), false)
 	}
 
 	return c.JSON(http.StatusCreated, map[string]any{"id": id})
@@ -291,7 +347,7 @@ func (s *Server) handleIntakeIngest(c echo.Context) error {
 			remindAt = fallbackRemindAt
 		}
 		finalRemindAt = &remindAt
-		_ = s.createReminderAndCard(s.store.DB, userID, &nodeID, title, text, remindAt, strings.Contains(text, "证件"))
+		_, _ = s.createReminderAndCard(s.store.DB, userID, &nodeID, title, text, remindAt, strings.Contains(text, "证件"))
 	}
 
 	intentLabel := lifeNodeIntentLabel(parsed.Intent)
@@ -317,14 +373,26 @@ func (s *Server) handleIntakeUpload(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing file")
 	}
+	if fileHeader.Size <= 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "file must not be empty")
+	}
+	if fileHeader.Size > maxAssetBytes {
+		return echo.NewHTTPError(http.StatusRequestEntityTooLarge, "file exceeds 15 MiB limit")
+	}
 	file, err := fileHeader.Open()
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	defer file.Close()
-	content, err := io.ReadAll(file)
+	content, err := io.ReadAll(io.LimitReader(file, maxAssetBytes+1))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if int64(len(content)) > maxAssetBytes {
+		return echo.NewHTTPError(http.StatusRequestEntityTooLarge, "file exceeds 15 MiB limit")
+	}
+	if supportedAssetContentType(fileHeader.Header.Get(echo.HeaderContentType), content) == "" {
+		return echo.NewHTTPError(http.StatusUnsupportedMediaType, "unsupported file type")
 	}
 
 	if !isImageUpload(fileHeader.Filename, content) {
@@ -345,8 +413,12 @@ func (s *Server) handleIntakeUpload(c echo.Context) error {
 		`, userID, title, body, pq.Array([]string{"上传", "文件"}), encodeJSONB(map[string]any{"source": "upload", "kind": "file"})).Scan(&nodeID); err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
+		asset, err := s.persistAndLinkAsset(userID, nodeID, fileHeader.Filename, fileHeader.Header.Get(echo.HeaderContentType), "attachment", content)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
 
-		return c.JSON(http.StatusOK, map[string]any{"node_id": nodeID, "kind": "file"})
+		return c.JSON(http.StatusOK, map[string]any{"node_id": nodeID, "kind": "file", "asset": asset})
 	}
 
 	analyzed, err := s.forwardAnalyzeToAI(c, userID, fileHeader.Filename, content)
@@ -377,8 +449,18 @@ func (s *Server) handleIntakeUpload(c echo.Context) error {
 	if strings.TrimSpace(analyzed.VisualHash) != "" {
 		_, _ = s.store.DB.Exec(`INSERT INTO item_visual_fingerprints (user_id, node_id, visual_hash) VALUES ($1, $2, $3)`, userID, nodeID, strings.TrimSpace(analyzed.VisualHash))
 	}
+	asset, err := s.persistAndLinkAsset(userID, nodeID, fileHeader.Filename, fileHeader.Header.Get(echo.HeaderContentType), "primary_image", content)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if _, err := s.store.DB.Exec(`UPDATE item_details SET primary_image_url = $1, updated_at = now() WHERE node_id = $2`, asset.URL, nodeID); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if _, err := s.store.DB.Exec(`UPDATE item_visual_fingerprints SET image_url = $1 WHERE user_id = $2 AND node_id = $3`, asset.URL, userID, nodeID); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
 
-	return c.JSON(http.StatusOK, map[string]any{"item_id": nodeID, "extraction": analyzed.Extraction, "duplicates": analyzed.Duplicates})
+	return c.JSON(http.StatusOK, map[string]any{"item_id": nodeID, "extraction": analyzed.Extraction, "duplicates": analyzed.Duplicates, "asset": asset})
 }
 
 func isImageUpload(filename string, content []byte) bool {
@@ -438,12 +520,12 @@ func (s *Server) parseIntakeWithAI(c echo.Context, text string) (*intakeParseRes
 		aiURL = "http://ai-service:8000"
 	}
 	payload, _ := json.Marshal(map[string]any{"text": text, "locale": "zh"})
-	req, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/intake/parse", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/intake/parse", bytes.NewReader(payload)) // #nosec G704 -- AI_SERVICE_URL is deployment-controlled configuration.
 	if err != nil {
 		return &intakeParseResult{Intent: "memory", Title: truncateTitle(text), ShouldRemind: false, Confidence: 0.3}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) // #nosec G704 -- Request target is derived only from AI_SERVICE_URL.
 	if err != nil {
 		return &intakeParseResult{Intent: "memory", Title: truncateTitle(text), ShouldRemind: false, Confidence: 0.3}, err
 	}
