@@ -2,9 +2,10 @@ import axios, { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { enqueueWriteRequest } from './offlineQueue'
 
 const apiOrigin = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
+export const apiBaseURL = `${apiOrigin}/api/v1`
 
 const api = axios.create({
-  baseURL: `${apiOrigin}/api/v1`,
+  baseURL: apiBaseURL,
   headers: { 'Content-Type': 'application/json' }
 })
 
