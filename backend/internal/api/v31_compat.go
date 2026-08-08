@@ -63,13 +63,13 @@ func (s *Server) handleAsk(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 
-	httpReq, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/ask", bytes.NewReader(payload))
+	httpReq, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/ask", bytes.NewReader(payload)) // #nosec G704 -- AI_SERVICE_URL is deployment-controlled configuration.
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := http.DefaultClient.Do(httpReq) // #nosec G704 -- Request target is derived only from AI_SERVICE_URL.
 	if err != nil {
 		fallback, fallbackErr := callAIService(question, "standard", "chat")
 		if fallbackErr != nil {
@@ -210,11 +210,11 @@ func (s *Server) buildAskContext(c echo.Context, userID uuid.UUID, question stri
 	}
 
 	var tasks []struct {
-		ID       uuid.UUID `db:"id"`
-		Title    string    `db:"title"`
-		Body     *string   `db:"body"`
-		Status   string    `db:"status"`
-		DueDate  *time.Time `db:"due_date"`
+		ID      uuid.UUID  `db:"id"`
+		Title   string     `db:"title"`
+		Body    *string    `db:"body"`
+		Status  string     `db:"status"`
+		DueDate *time.Time `db:"due_date"`
 	}
 	if err := s.store.DB.Select(&tasks, `
 		SELECT id, title, body, status, due_date
@@ -243,11 +243,11 @@ func (s *Server) buildAskContext(c echo.Context, userID uuid.UUID, question stri
 	}
 
 	var things []struct {
-		ID    uuid.UUID `db:"id"`
-		Title string    `db:"title"`
-		Body  *string   `db:"body"`
-		Room  *string   `db:"room_name"`
-		Container *string `db:"container_name"`
+		ID        uuid.UUID `db:"id"`
+		Title     string    `db:"title"`
+		Body      *string   `db:"body"`
+		Room      *string   `db:"room_name"`
+		Container *string   `db:"container_name"`
 	}
 	if err := s.store.DB.Select(&things, `
 		SELECT n.id, n.title, n.body, r.name AS room_name, ct.name AS container_name
@@ -292,11 +292,11 @@ func (s *Server) buildAskContext(c echo.Context, userID uuid.UUID, question stri
 	}
 
 	var cards []struct {
-		ID     uuid.UUID `db:"id"`
-		Title  string    `db:"title"`
-		Body   *string   `db:"body"`
-		Slot   string    `db:"slot"`
-		Severity int     `db:"severity"`
+		ID       uuid.UUID `db:"id"`
+		Title    string    `db:"title"`
+		Body     *string   `db:"body"`
+		Slot     string    `db:"slot"`
+		Severity int       `db:"severity"`
 	}
 	if err := s.store.DB.Select(&cards, `
 		SELECT id, title, body, slot, severity
@@ -315,7 +315,7 @@ func (s *Server) buildAskContext(c echo.Context, userID uuid.UUID, question stri
 	var reminders []struct {
 		ID       uuid.UUID `db:"id"`
 		Title    string    `db:"title"`
-		RemindAt time.Time  `db:"remind_at"`
+		RemindAt time.Time `db:"remind_at"`
 	}
 	if err := s.store.DB.Select(&reminders, `
 		SELECT id, title, remind_at

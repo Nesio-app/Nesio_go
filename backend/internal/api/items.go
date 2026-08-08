@@ -526,13 +526,13 @@ func (s *Server) forwardAnalyzeToAI(c echo.Context, userID uuid.UUID, filename s
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/vision/analyze", &body)
+	req, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/vision/analyze", &body) // #nosec G704 -- AI_SERVICE_URL is deployment-controlled configuration.
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) // #nosec G704 -- Request target is derived only from AI_SERVICE_URL.
 	if err != nil {
 		return nil, err
 	}

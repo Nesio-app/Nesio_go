@@ -37,14 +37,14 @@ type createReminderRequest struct {
 }
 
 type medicationItem struct {
-	ID               uuid.UUID  `db:"id" json:"id"`
-	Name             string     `db:"name" json:"name"`
-	Dosage           *string    `db:"dosage" json:"dosage,omitempty"`
-	Frequency        *string    `db:"frequency" json:"frequency,omitempty"`
-	StartDate        *time.Time `db:"start_date" json:"start_date,omitempty"`
-	EndDate          *time.Time `db:"end_date" json:"end_date,omitempty"`
-	ImageURL         *string    `db:"image_url" json:"image_url,omitempty"`
-	CreatedAt        time.Time  `db:"created_at" json:"created_at"`
+	ID        uuid.UUID  `db:"id" json:"id"`
+	Name      string     `db:"name" json:"name"`
+	Dosage    *string    `db:"dosage" json:"dosage,omitempty"`
+	Frequency *string    `db:"frequency" json:"frequency,omitempty"`
+	StartDate *time.Time `db:"start_date" json:"start_date,omitempty"`
+	EndDate   *time.Time `db:"end_date" json:"end_date,omitempty"`
+	ImageURL  *string    `db:"image_url" json:"image_url,omitempty"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
 }
 
 type createMedicationRequest struct {
@@ -57,11 +57,11 @@ type createMedicationRequest struct {
 }
 
 type dailyBrief struct {
-	ID         uuid.UUID `db:"id" json:"id"`
-	LocalDay   string    `db:"local_day" json:"local_day"`
-	Content    string    `db:"content" json:"content"`
-	AudioURL   *string   `db:"audio_url" json:"audio_url,omitempty"`
-	IsRead     bool      `db:"is_read" json:"is_read"`
+	ID          uuid.UUID `db:"id" json:"id"`
+	LocalDay    string    `db:"local_day" json:"local_day"`
+	Content     string    `db:"content" json:"content"`
+	AudioURL    *string   `db:"audio_url" json:"audio_url,omitempty"`
+	IsRead      bool      `db:"is_read" json:"is_read"`
 	GeneratedAt time.Time `db:"generated_at" json:"generated_at"`
 }
 
@@ -438,12 +438,12 @@ func (s *Server) parseIntakeWithAI(c echo.Context, text string) (*intakeParseRes
 		aiURL = "http://ai-service:8000"
 	}
 	payload, _ := json.Marshal(map[string]any{"text": text, "locale": "zh"})
-	req, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/intake/parse", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(c.Request().Context(), http.MethodPost, aiURL+"/intake/parse", bytes.NewReader(payload)) // #nosec G704 -- AI_SERVICE_URL is deployment-controlled configuration.
 	if err != nil {
 		return &intakeParseResult{Intent: "memory", Title: truncateTitle(text), ShouldRemind: false, Confidence: 0.3}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) // #nosec G704 -- Request target is derived only from AI_SERVICE_URL.
 	if err != nil {
 		return &intakeParseResult{Intent: "memory", Title: truncateTitle(text), ShouldRemind: false, Confidence: 0.3}, err
 	}

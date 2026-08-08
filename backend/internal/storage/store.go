@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -29,13 +30,16 @@ func New(ctx context.Context, dbURL, redisURL string) (*Store, error) {
 
 	redisOptions, err := parseRedisOptions(redisURL)
 	if err != nil {
-		db.Close()
+		if closeErr := db.Close(); closeErr != nil {
+			return nil, fmt.Errorf("parse redis URL: %w; close database: %v", err, closeErr)
+		}
 		return nil, fmt.Errorf("parse redis URL: %w", err)
 	}
 	rdb := redis.NewClient(redisOptions)
 	if err := rdb.Ping(ctx).Err(); err != nil {
-		rdb.Close()
-		db.Close()
+		if closeErr := errors.Join(rdb.Close(), db.Close()); closeErr != nil {
+			return nil, fmt.Errorf("connect redis: %w; cleanup: %v", err, closeErr)
+		}
 		return nil, fmt.Errorf("connect redis: %w", err)
 	}
 
@@ -50,10 +54,14 @@ func parseRedisOptions(redisURL string) (*redis.Options, error) {
 }
 
 func (s *Store) Close() error {
+	var closeErr error
 	if s.RDB != nil {
-		s.RDB.Close()
+		closeErr = errors.Join(closeErr, s.RDB.Close())
 	}
-	return s.DB.Close()
+	if s.DB == nil {
+		return closeErr
+	}
+	return errors.Join(closeErr, s.DB.Close())
 }
 
 func (s *Store) Migrate() error {
