@@ -405,13 +405,19 @@ func (s *Server) handleExtractionUpload(c echo.Context) error {
 
 	extracted := make([]map[string]any, 0, len(files))
 	for _, fileHeader := range files {
+		if fileHeader.Size <= 0 || fileHeader.Size > maxAssetBytes {
+			continue
+		}
 		file, openErr := fileHeader.Open()
 		if openErr != nil {
 			continue
 		}
-		content, readErr := io.ReadAll(file)
+		content, readErr := io.ReadAll(io.LimitReader(file, maxAssetBytes+1))
 		_ = file.Close()
-		if readErr != nil {
+		if readErr != nil || int64(len(content)) > maxAssetBytes {
+			continue
+		}
+		if supportedAssetContentType(fileHeader.Header.Get(echo.HeaderContentType), content) == "" {
 			continue
 		}
 
@@ -428,12 +434,23 @@ func (s *Server) handleExtractionUpload(c echo.Context) error {
 			if createErr != nil {
 				continue
 			}
+			asset, assetErr := s.persistAndLinkAsset(userID, nodeID, fileHeader.Filename, fileHeader.Header.Get(echo.HeaderContentType), "primary_image", content)
+			if assetErr != nil {
+				continue
+			}
+			if _, updateErr := s.store.DB.Exec(`UPDATE item_details SET primary_image_url = $1, updated_at = now() WHERE node_id = $2`, asset.URL, nodeID); updateErr != nil {
+				continue
+			}
+			if _, updateErr := s.store.DB.Exec(`UPDATE item_visual_fingerprints SET image_url = $1 WHERE user_id = $2 AND node_id = $3`, asset.URL, userID, nodeID); updateErr != nil {
+				continue
+			}
 			extracted = append(extracted, map[string]any{
 				"id":         nodeID,
 				"type":       "thing",
 				"name":       name,
 				"attributes": analyzed.Extraction,
 				"tags":       analyzed.Extraction["tags"],
+				"asset":      asset,
 			})
 			continue
 		}
@@ -454,12 +471,17 @@ func (s *Server) handleExtractionUpload(c echo.Context) error {
 		if createErr != nil {
 			continue
 		}
+		asset, assetErr := s.persistAndLinkAsset(userID, nodeID, fileHeader.Filename, fileHeader.Header.Get(echo.HeaderContentType), "attachment", content)
+		if assetErr != nil {
+			continue
+		}
 		extracted = append(extracted, map[string]any{
 			"id":         nodeID,
 			"type":       "mind",
 			"name":       title,
 			"attributes": map[string]any{"source": "upload", "kind": "file"},
 			"tags":       []string{"上传", "文件"},
+			"asset":      asset,
 		})
 	}
 

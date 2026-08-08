@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   IconSearch, IconUser, IconFileText, IconCalendar, IconArrowLeft
 } from '../icons'
-import { memories, relations as relationsApi, search } from '../api/client'
+import { assets, memories, relations as relationsApi, search } from '../api/client'
 
 interface Props {
   onBack: () => void
@@ -28,6 +28,14 @@ interface RelationRow {
   from_title: string
   to_title: string
   relation: string
+}
+
+interface NodeAsset {
+  id: string
+  filename: string
+  content_type: string
+  byte_size: number
+  url: string
 }
 
 function sanitizeBodyForDisplay(body?: string): string {
@@ -80,6 +88,7 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
   const [selectedItem, setSelectedItem] = useState<MemoryItem | null>(null)
   const [readerItem, setReaderItem] = useState<MemoryItem | null>(null)
   const [relationTargetID, setRelationTargetID] = useState('')
+  const [assetError, setAssetError] = useState('')
 
   useEffect(() => {
     setActiveDomain(initialDomainHint ?? '')
@@ -114,6 +123,11 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
       const response = await relationsApi.list(selectedItem?.id)
       return response.data as RelationRow[]
     },
+  })
+  const selectedAssetsQuery = useQuery({
+    queryKey: ['node-assets', selectedItem?.id],
+    enabled: Boolean(selectedItem?.id),
+    queryFn: async () => (await assets.listForNode(selectedItem!.id)).data as NodeAsset[],
   })
 
   const allItems = data ?? []
@@ -191,6 +205,20 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
   const relationCandidates = selectedItem
     ? allItems.filter((item) => item.id !== selectedItem.id)
     : []
+  const downloadNodeAsset = async (asset: NodeAsset) => {
+    setAssetError('')
+    try {
+      const response = await assets.download(asset.url)
+      const objectURL = URL.createObjectURL(response.data)
+      const link = document.createElement('a')
+      link.href = objectURL
+      link.download = asset.filename
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(objectURL), 0)
+    } catch {
+      setAssetError('暂时无法下载这个附件，请稍后重试。')
+    }
+  }
 
   return (
     <div className="relative px-5 pt-6 pb-4 space-y-5">
@@ -369,6 +397,28 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
               {sanitizeBodyForDisplay(selectedItem.body) && (
                 <div className="type-body text-nesio-muted whitespace-pre-wrap break-words">{sanitizeBodyForDisplay(selectedItem.body)}</div>
               )}
+
+              <div className="space-y-3">
+                <div className="type-title text-nesio-ink">附件</div>
+                {selectedAssetsQuery.isLoading && (
+                  <div className="type-body text-nesio-muted">正在读取附件…</div>
+                )}
+                {!selectedAssetsQuery.isLoading && (selectedAssetsQuery.data ?? []).length === 0 && (
+                  <div className="type-body text-nesio-muted">这条记忆还没有附件。</div>
+                )}
+                {(selectedAssetsQuery.data ?? []).map((asset) => (
+                  <div key={asset.id} className="ui-card-plain px-4 py-3 flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="type-body font-semibold text-nesio-ink truncate">{asset.filename}</div>
+                      <div className="type-caption text-nesio-muted mt-1">{Math.max(1, Math.ceil(asset.byte_size / 1024))} KB</div>
+                    </div>
+                    <button type="button" onClick={() => void downloadNodeAsset(asset)} className="ui-btn-secondary shrink-0 px-3">
+                      下载
+                    </button>
+                  </div>
+                ))}
+                {assetError && <p className="ui-state-error">{assetError}</p>}
+              </div>
 
               <div className="space-y-3">
                 <div className="type-title text-nesio-ink">已关联</div>

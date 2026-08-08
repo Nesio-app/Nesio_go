@@ -143,6 +143,27 @@ func (s *Server) handleCreateItem(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 
+	if req.PrimaryImageURL != nil && strings.HasPrefix(strings.TrimSpace(*req.PrimaryImageURL), "assets/") {
+		assetID, err := uuid.Parse(strings.TrimPrefix(strings.TrimSpace(*req.PrimaryImageURL), "assets/"))
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid primary image asset")
+		}
+		result, err := tx.Exec(`
+			INSERT INTO node_assets (node_id, asset_id, role)
+			SELECT $1, $2, 'primary_image'
+			WHERE EXISTS (SELECT 1 FROM assets WHERE id = $2 AND user_id = $3)
+			ON CONFLICT (node_id, asset_id) DO NOTHING
+		`, nodeID, assetID, userID)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
+		if linked, err := result.RowsAffected(); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		} else if linked == 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "primary image asset not found")
+		}
+	}
+
 	for _, tag := range req.Tags {
 		if tag == "" {
 			continue

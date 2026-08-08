@@ -157,6 +157,8 @@ export const assets = {
   },
   download: (url: string) =>
     api.get<Blob>(url, { responseType: 'blob' }),
+  listForNode: (nodeID: string) =>
+    api.get<Array<{ id: string; filename: string; content_type: string; byte_size: number; url: string }>>(`/nodes/${nodeID}/assets`),
 }
 
 export const items = {

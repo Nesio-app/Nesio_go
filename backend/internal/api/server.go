@@ -114,6 +114,7 @@ func (s *Server) registerRoutes() {
 	// Search and relations (3.0 foundation)
 	api.GET("/search", s.handleSearch)
 	api.GET("/nodes/mention", s.handleNodesMention)
+	api.GET("/nodes/:id/assets", s.handleListNodeAssets)
 	api.GET("/relations", s.handleListRelations)
 	api.POST("/relations", s.handleCreateRelation)
 	api.DELETE("/relations/:id", s.handleDeleteRelation)

@@ -131,6 +131,15 @@ CREATE TABLE IF NOT EXISTS assets (
 );
 CREATE INDEX IF NOT EXISTS idx_assets_user_created ON assets(user_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS node_assets (
+	node_id uuid REFERENCES life_nodes(id) ON DELETE CASCADE,
+	asset_id uuid REFERENCES assets(id) ON DELETE CASCADE,
+	role text NOT NULL DEFAULT 'attachment',
+	created_at timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (node_id, asset_id)
+);
+CREATE INDEX IF NOT EXISTS idx_node_assets_node ON node_assets(node_id, created_at);
+
 CREATE TABLE IF NOT EXISTS rooms (
 	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 	user_id uuid REFERENCES users(id) ON DELETE CASCADE,

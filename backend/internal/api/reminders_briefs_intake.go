@@ -317,14 +317,26 @@ func (s *Server) handleIntakeUpload(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing file")
 	}
+	if fileHeader.Size <= 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "file must not be empty")
+	}
+	if fileHeader.Size > maxAssetBytes {
+		return echo.NewHTTPError(http.StatusRequestEntityTooLarge, "file exceeds 15 MiB limit")
+	}
 	file, err := fileHeader.Open()
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	defer file.Close()
-	content, err := io.ReadAll(file)
+	content, err := io.ReadAll(io.LimitReader(file, maxAssetBytes+1))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if int64(len(content)) > maxAssetBytes {
+		return echo.NewHTTPError(http.StatusRequestEntityTooLarge, "file exceeds 15 MiB limit")
+	}
+	if supportedAssetContentType(fileHeader.Header.Get(echo.HeaderContentType), content) == "" {
+		return echo.NewHTTPError(http.StatusUnsupportedMediaType, "unsupported file type")
 	}
 
 	if !isImageUpload(fileHeader.Filename, content) {
@@ -345,8 +357,12 @@ func (s *Server) handleIntakeUpload(c echo.Context) error {
 		`, userID, title, body, pq.Array([]string{"上传", "文件"}), encodeJSONB(map[string]any{"source": "upload", "kind": "file"})).Scan(&nodeID); err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
+		asset, err := s.persistAndLinkAsset(userID, nodeID, fileHeader.Filename, fileHeader.Header.Get(echo.HeaderContentType), "attachment", content)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
 
-		return c.JSON(http.StatusOK, map[string]any{"node_id": nodeID, "kind": "file"})
+		return c.JSON(http.StatusOK, map[string]any{"node_id": nodeID, "kind": "file", "asset": asset})
 	}
 
 	analyzed, err := s.forwardAnalyzeToAI(c, userID, fileHeader.Filename, content)
@@ -377,8 +393,18 @@ func (s *Server) handleIntakeUpload(c echo.Context) error {
 	if strings.TrimSpace(analyzed.VisualHash) != "" {
 		_, _ = s.store.DB.Exec(`INSERT INTO item_visual_fingerprints (user_id, node_id, visual_hash) VALUES ($1, $2, $3)`, userID, nodeID, strings.TrimSpace(analyzed.VisualHash))
 	}
+	asset, err := s.persistAndLinkAsset(userID, nodeID, fileHeader.Filename, fileHeader.Header.Get(echo.HeaderContentType), "primary_image", content)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if _, err := s.store.DB.Exec(`UPDATE item_details SET primary_image_url = $1, updated_at = now() WHERE node_id = $2`, asset.URL, nodeID); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if _, err := s.store.DB.Exec(`UPDATE item_visual_fingerprints SET image_url = $1 WHERE user_id = $2 AND node_id = $3`, asset.URL, userID, nodeID); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
 
-	return c.JSON(http.StatusOK, map[string]any{"item_id": nodeID, "extraction": analyzed.Extraction, "duplicates": analyzed.Duplicates})
+	return c.JSON(http.StatusOK, map[string]any{"item_id": nodeID, "extraction": analyzed.Extraction, "duplicates": analyzed.Duplicates, "asset": asset})
 }
 
 func isImageUpload(filename string, content []byte) bool {
