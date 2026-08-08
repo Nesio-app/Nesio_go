@@ -148,6 +148,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
   const [saveMessage, setSaveMessage] = useState('')
   const [saveTone, setSaveTone] = useState<'info' | 'success' | 'error'>('info')
   const [intakeHint, setIntakeHint] = useState('')
+  const [repeatMode, setRepeatMode] = useState<'none' | 'daily' | 'weekly'>('none')
   const [searchResults, setSearchResults] = useState<Array<{ id: string; title: string; type: string }>>([])
   const [mentionResults, setMentionResults] = useState<MentionResult[]>([])
   const [isListening, setIsListening] = useState(false)
@@ -262,10 +263,19 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
   })
 
   const reminderMutation = useMutation({
-    mutationFn: async ({ title, remindAt }: { title: string; remindAt: string }) => {
-      await reminders.create({ title, remind_at: remindAt, source: 'capture_bar' })
+    mutationFn: async ({
+      title,
+      remindAt,
+      repeatRule,
+    }: {
+      title: string
+      remindAt: string
+      repeatRule?: { every_days?: number; weekdays?: number[] }
+    }) => {
+      await reminders.create({ title, remind_at: remindAt, source: 'capture_bar', repeat_rule: repeatRule })
     },
     onSuccess: async () => {
+      setRepeatMode('none')
       setSaveMessage('提醒已创建。')
       setSaveTone('success')
       await Promise.all([
@@ -414,7 +424,12 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       setSaveTone('info')
       return
     }
-    reminderMutation.mutate({ title, remindAt: remindAt.toISOString() })
+    const repeatRule = repeatMode === 'daily'
+      ? { every_days: 1 }
+      : repeatMode === 'weekly'
+        ? { weekdays: [remindAt.getDay()] }
+        : undefined
+    reminderMutation.mutate({ title, remindAt: remindAt.toISOString(), repeatRule })
   }
 
   const hasReminderHint = Boolean(inferReminderAt(taskTitle.trim()))
@@ -628,6 +643,25 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
               设提醒
             </button>
           )}
+        </div>
+      )}
+      {hasReminderHint && (
+        <div className="pl-14 flex flex-wrap items-center gap-2">
+          <span className="type-caption text-nesio-muted">重复</span>
+          {([
+            { key: 'none', label: '不重复' },
+            { key: 'daily', label: '每天' },
+            { key: 'weekly', label: '每周' },
+          ] as const).map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              onClick={() => setRepeatMode(option.key)}
+              className={`ui-chip ${repeatMode === option.key ? 'ui-chip-active' : ''}`}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
       )}
 

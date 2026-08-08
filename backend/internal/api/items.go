@@ -190,14 +190,14 @@ func (s *Server) handleCreateItem(c echo.Context) error {
 			title = fmt.Sprintf("证件到期提醒：%s", req.Name)
 			body = fmt.Sprintf("证件 %s 将在 %s 到期，请提前办理", req.Name, expiryDate.Format("2006-01-02"))
 		}
-		if err := s.createReminderAndCard(tx, userID, &nodeID, title, body, remindAt, req.IsDocument); err != nil {
+		if _, err := s.createReminderAndCard(tx, userID, &nodeID, title, body, remindAt, req.IsDocument); err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
 	}
 
 	if req.ReminderLabel != nil && strings.TrimSpace(*req.ReminderLabel) != "" && expiryDate == nil {
 		remindAt := time.Now().Add(2 * time.Hour)
-		if err := s.createReminderAndCard(tx, userID, &nodeID, strings.TrimSpace(*req.ReminderLabel), fmt.Sprintf("与物品 %s 相关", req.Name), remindAt, false); err != nil {
+		if _, err := s.createReminderAndCard(tx, userID, &nodeID, strings.TrimSpace(*req.ReminderLabel), fmt.Sprintf("与物品 %s 相关", req.Name), remindAt, false); err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
 	}
@@ -579,7 +579,7 @@ type sqlExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-func (s *Server) createReminderAndCard(tx sqlExecer, userID uuid.UUID, nodeID *uuid.UUID, title, body string, remindAt time.Time, critical bool) error {
+func (s *Server) createReminderAndCard(tx sqlExecer, userID uuid.UUID, nodeID *uuid.UUID, title, body string, remindAt time.Time, critical bool) (uuid.UUID, error) {
 	slot := "guidance"
 	severity := 2
 	if critical {
@@ -591,19 +591,26 @@ func (s *Server) createReminderAndCard(tx sqlExecer, userID uuid.UUID, nodeID *u
 	if strings.TrimSpace(body) != "" {
 		bodyPtr = &body
 	}
+	reminderID := uuid.New()
 
 	if _, err := tx.Exec(`
-		INSERT INTO reminders (user_id, node_id, title, remind_at, source)
-		VALUES ($1, $2, $3, $4, $5)
-	`, userID, nodeID, title, remindAt.UTC(), "item"); err != nil {
-		return err
+		INSERT INTO reminders (id, user_id, node_id, title, remind_at, source)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, reminderID, userID, nodeID, title, remindAt.UTC(), "item"); err != nil {
+		return uuid.Nil, err
+	}
+	if remindAt.After(time.Now()) {
+		return reminderID, nil
 	}
 
 	_, err := tx.Exec(`
 		INSERT INTO today_cards (user_id, local_day, slot, node_id, title, body, severity, fingerprints)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-	`, userID, localDay, slot, nodeID, title, bodyPtr, severity, pq.Array([]string{"reminder:" + title}))
-	return err
+	`, userID, localDay, slot, nodeID, title, bodyPtr, severity, pq.Array([]string{"reminder:" + reminderID.String()}))
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return reminderID, nil
 }
 
 func (s *Server) handleListExpiringItems(c echo.Context) error {

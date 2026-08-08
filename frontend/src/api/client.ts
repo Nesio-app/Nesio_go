@@ -211,7 +211,15 @@ export const vision = {
 
 export const reminders = {
   list: () => api.get('/reminders'),
-  create: (data: { title: string; remind_at?: string; source?: string; body?: string; important?: boolean; node_id?: string }) =>
+  create: (data: {
+    title: string
+    remind_at?: string
+    source?: string
+    body?: string
+    important?: boolean
+    node_id?: string
+    repeat_rule?: { every_days?: number; every_months?: number; weekdays?: number[] }
+  }) =>
     api.post('/reminders', data),
   done: (id: string) => api.post(`/reminders/${id}/done`),
 }

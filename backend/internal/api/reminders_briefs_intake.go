@@ -13,27 +13,36 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Nesio-app/Nesio_go/internal/models"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/lib/pq"
 )
 
 type reminderItem struct {
-	ID       uuid.UUID  `db:"id" json:"id"`
-	NodeID   *uuid.UUID `db:"node_id" json:"node_id,omitempty"`
-	Title    string     `db:"title" json:"title"`
-	RemindAt time.Time  `db:"remind_at" json:"remind_at"`
-	IsDone   bool       `db:"is_done" json:"is_done"`
-	Source   *string    `db:"source" json:"source,omitempty"`
+	ID         uuid.UUID      `db:"id" json:"id"`
+	NodeID     *uuid.UUID     `db:"node_id" json:"node_id,omitempty"`
+	Title      string         `db:"title" json:"title"`
+	RemindAt   time.Time      `db:"remind_at" json:"remind_at"`
+	RepeatRule models.JSONMap `db:"repeat_rule" json:"repeat_rule,omitempty"`
+	IsDone     bool           `db:"is_done" json:"is_done"`
+	Source     *string        `db:"source" json:"source,omitempty"`
 }
 
 type createReminderRequest struct {
-	NodeID    *uuid.UUID `json:"node_id,omitempty"`
-	Title     string     `json:"title"`
-	RemindAt  *time.Time `json:"remind_at,omitempty"`
-	Source    string     `json:"source,omitempty"`
-	Body      *string    `json:"body,omitempty"`
-	Important bool       `json:"important,omitempty"`
+	NodeID     *uuid.UUID          `json:"node_id,omitempty"`
+	Title      string              `json:"title"`
+	RemindAt   *time.Time          `json:"remind_at,omitempty"`
+	Source     string              `json:"source,omitempty"`
+	Body       *string             `json:"body,omitempty"`
+	Important  bool                `json:"important,omitempty"`
+	RepeatRule *reminderRepeatRule `json:"repeat_rule,omitempty"`
+}
+
+type reminderRepeatRule struct {
+	EveryDays   *int  `json:"every_days,omitempty"`
+	EveryMonths *int  `json:"every_months,omitempty"`
+	Weekdays    []int `json:"weekdays,omitempty"`
 }
 
 type medicationItem struct {
@@ -73,7 +82,7 @@ func (s *Server) handleListReminders(c echo.Context) error {
 	userID := c.Get("user_id").(uuid.UUID)
 	rows := make([]reminderItem, 0)
 	err := s.store.DB.Select(&rows, `
-		SELECT id, node_id, title, remind_at, is_done, source
+		SELECT id, node_id, title, remind_at, repeat_rule, is_done, source
 		FROM reminders
 		WHERE user_id = $1
 		ORDER BY remind_at ASC
@@ -99,6 +108,10 @@ func (s *Server) handleCreateReminder(c echo.Context) error {
 	if req.RemindAt != nil {
 		remindAt = *req.RemindAt
 	}
+	repeatRule, err := normalizeReminderRepeatRule(req.RepeatRule)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
 	source := req.Source
 	if source == "" {
 		source = "manual"
@@ -110,10 +123,11 @@ func (s *Server) handleCreateReminder(c echo.Context) error {
 	}
 	defer tx.Rollback()
 
-	if err := s.createReminderAndCard(tx, userID, req.NodeID, req.Title, valueOrDefault(req.Body, ""), remindAt, req.Important); err != nil {
+	reminderID, err := s.createReminderAndCard(tx, userID, req.NodeID, req.Title, valueOrDefault(req.Body, ""), remindAt, req.Important)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	if _, err := tx.Exec(`UPDATE reminders SET source = $1 WHERE user_id = $2 AND title = $3 AND remind_at = $4`, source, userID, req.Title, remindAt.UTC()); err != nil {
+	if _, err := tx.Exec(`UPDATE reminders SET source = $1, repeat_rule = $2::jsonb WHERE id = $3 AND user_id = $4`, source, repeatRule, reminderID, userID); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 
@@ -122,6 +136,48 @@ func (s *Server) handleCreateReminder(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, map[string]any{"status": "created"})
+}
+
+func normalizeReminderRepeatRule(rule *reminderRepeatRule) ([]byte, error) {
+	if rule == nil {
+		return nil, nil
+	}
+
+	kinds := 0
+	out := map[string]any{}
+	if rule.EveryDays != nil {
+		if *rule.EveryDays < 1 || *rule.EveryDays > 365 {
+			return nil, fmt.Errorf("every_days must be between 1 and 365")
+		}
+		kinds++
+		out["every_days"] = *rule.EveryDays
+	}
+	if rule.EveryMonths != nil {
+		if *rule.EveryMonths < 1 || *rule.EveryMonths > 24 {
+			return nil, fmt.Errorf("every_months must be between 1 and 24")
+		}
+		kinds++
+		out["every_months"] = *rule.EveryMonths
+	}
+	if len(rule.Weekdays) > 0 {
+		kinds++
+		seen := map[int]struct{}{}
+		weekdays := make([]int, 0, len(rule.Weekdays))
+		for _, weekday := range rule.Weekdays {
+			if weekday < 0 || weekday > 6 {
+				return nil, fmt.Errorf("weekdays must use values from 0 to 6")
+			}
+			if _, exists := seen[weekday]; !exists {
+				seen[weekday] = struct{}{}
+				weekdays = append(weekdays, weekday)
+			}
+		}
+		out["weekdays"] = weekdays
+	}
+	if kinds != 1 {
+		return nil, fmt.Errorf("repeat_rule must specify exactly one schedule")
+	}
+	return encodeJSONB(out), nil
 }
 
 func (s *Server) handleDoneReminder(c echo.Context) error {
@@ -181,7 +237,7 @@ func (s *Server) handleCreateMedication(c echo.Context) error {
 	}
 
 	if req.Frequency != nil && strings.TrimSpace(*req.Frequency) != "" {
-		_ = s.createReminderAndCard(s.store.DB, userID, nil, fmt.Sprintf("%s 用量提醒", req.Name), fmt.Sprintf("剂量：%s，频率：%s", valueOrDefault(req.Dosage, "按需"), *req.Frequency), time.Now().Add(4*time.Hour), false)
+		_, _ = s.createReminderAndCard(s.store.DB, userID, nil, fmt.Sprintf("%s 用量提醒", req.Name), fmt.Sprintf("剂量：%s，频率：%s", valueOrDefault(req.Dosage, "按需"), *req.Frequency), time.Now().Add(4*time.Hour), false)
 	}
 
 	return c.JSON(http.StatusCreated, map[string]any{"id": id})
@@ -291,7 +347,7 @@ func (s *Server) handleIntakeIngest(c echo.Context) error {
 			remindAt = fallbackRemindAt
 		}
 		finalRemindAt = &remindAt
-		_ = s.createReminderAndCard(s.store.DB, userID, &nodeID, title, text, remindAt, strings.Contains(text, "证件"))
+		_, _ = s.createReminderAndCard(s.store.DB, userID, &nodeID, title, text, remindAt, strings.Contains(text, "证件"))
 	}
 
 	intentLabel := lifeNodeIntentLabel(parsed.Intent)

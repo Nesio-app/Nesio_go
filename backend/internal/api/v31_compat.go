@@ -544,7 +544,7 @@ func (s *Server) handleMedicineReminder(c echo.Context) error {
 	}
 
 	remindAt := time.Now().Add(2 * time.Hour)
-	if err := s.createReminderAndCard(s.store.DB, userID, nil, fmt.Sprintf("吃药提醒：%s", medName), "来自 medicine reminder", remindAt, false); err != nil {
+	if _, err := s.createReminderAndCard(s.store.DB, userID, nil, fmt.Sprintf("吃药提醒：%s", medName), "来自 medicine reminder", remindAt, false); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusCreated, map[string]any{"status": "created"})
