@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   IconCloud, IconMic, IconPlus
 } from '../icons'
-import { dailyBriefs, extraction, intake, mention, reminders, search, today, user } from '../api/client'
+import { dailyBriefs, extraction, intake, mention, reminders, search, tasks, today, user } from '../api/client'
 
 interface TodayCard {
   id: string
@@ -40,6 +40,12 @@ interface MentionResult {
   id: string
   type: string
   title: string
+}
+
+interface FocusTask {
+  id: string
+  title: string
+  due_date?: string | null
 }
 
 interface SpeechRecognitionResultLike {
@@ -176,6 +182,10 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
       return response.data as { content: string }
     },
   })
+  const focusTasksQuery = useQuery({
+    queryKey: ['focus-tasks'],
+    queryFn: async () => (await tasks.list('active')).data as FocusTask[],
+  })
 
   const intakeMutation = useMutation({
     mutationFn: async (text: string) => {
@@ -298,6 +308,21 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
     },
     onError: () => {
       setSaveMessage('暂时无法隐藏同类提醒，请稍后重试。')
+      setSaveTone('error')
+    },
+  })
+  const completeTaskMutation = useMutation({
+    mutationFn: async (taskID: string) => {
+      await tasks.update(taskID, { status: 'done' })
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['focus-tasks'] }),
+        queryClient.invalidateQueries({ queryKey: ['today-cards'] }),
+      ])
+    },
+    onError: () => {
+      setSaveMessage('暂时无法完成这个任务，请稍后重试。')
       setSaveTone('error')
     },
   })
@@ -503,6 +528,38 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
           </div>
         )}
       </div>
+
+      <section className="ui-card p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="type-title text-nesio-ink">今日专注</div>
+          <div className="type-caption text-nesio-muted">最多 3 条</div>
+        </div>
+        {focusTasksQuery.isLoading && (
+          <div className="type-body text-nesio-muted">正在读取待办…</div>
+        )}
+        {!focusTasksQuery.isLoading && (focusTasksQuery.data ?? []).length === 0 && (
+          <div className="type-body text-nesio-muted">✓ 没有到点的任务。</div>
+        )}
+        {(focusTasksQuery.data ?? []).slice(0, 3).map((task) => (
+          <div key={task.id} className="flex items-center gap-3">
+            <button
+              type="button"
+              aria-label={`完成：${task.title}`}
+              onClick={() => completeTaskMutation.mutate(task.id)}
+              disabled={completeTaskMutation.isPending}
+              className="w-6 h-6 shrink-0 rounded-full border-2 border-nesio-accent text-nesio-accent disabled:opacity-50"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="type-body text-nesio-ink truncate">{task.title}</div>
+              {task.due_date && (
+                <div className="type-caption text-nesio-muted mt-1">
+                  截止：{new Date(task.due_date).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </section>
 
       {/* Input */}
       <div className="flex items-center gap-3">
