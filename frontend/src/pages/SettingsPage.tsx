@@ -392,13 +392,13 @@ export default function SettingsPage({ onBack, themeMode, palette, onThemeChange
             setShowDeleteAccount((visible) => !visible)
             setAccountError('')
           }}
-          className="ui-btn-ghost w-full text-red-600"
+          className="ui-btn-ghost w-full text-nesio-accent"
         >
           {showDeleteAccount ? '取消删除账号' : '删除账号'}
         </button>
         {showDeleteAccount && (
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-3 space-y-2">
-            <p className="type-caption text-red-700">此操作会永久删除云端数据，无法恢复。</p>
+          <div className="rounded-2xl border border-nesio-border bg-nesio-accentSoft p-3 space-y-2">
+            <p className="type-caption text-nesio-accent">此操作会永久删除云端数据，无法恢复。</p>
             <input
               type="password"
               autoComplete="current-password"
@@ -411,7 +411,7 @@ export default function SettingsPage({ onBack, themeMode, palette, onThemeChange
               type="button"
               onClick={confirmAccountDeletion}
               disabled={!deletePassword.trim() || deleteAccountMutation.isPending}
-              className="ui-btn w-full bg-red-600 text-white"
+              className="ui-btn-primary w-full"
             >
               {deleteAccountMutation.isPending ? '删除中...' : '永久删除账号'}
             </button>
