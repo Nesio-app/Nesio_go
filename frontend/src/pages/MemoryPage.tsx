@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   IconSearch, IconUser, IconFileText, IconCalendar, IconArrowLeft
 } from '../icons'
-import { memories, relations as relationsApi } from '../api/client'
+import { memories, relations as relationsApi, search } from '../api/client'
 
 interface Props {
   onBack: () => void
@@ -95,6 +95,18 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
       }))
     },
   })
+  const normalizedQuery = query.trim()
+  const globalSearchQuery = useQuery({
+    queryKey: ['memory-global-search', normalizedQuery],
+    enabled: normalizedQuery.length >= 2 && !activeDomain,
+    queryFn: async () => {
+      const response = await search.query(normalizedQuery, 30)
+      return (response.data as MemoryItem[]).map((item) => ({
+        ...item,
+        tags: Array.isArray(item.tags) ? item.tags : [],
+      }))
+    },
+  })
   const relationQuery = useQuery({
     queryKey: ['relations', selectedItem?.id],
     enabled: Boolean(selectedItem?.id),
@@ -116,14 +128,16 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
     { name: '记忆', count: allItems.filter((item) => isMemoryType(item.type)).length },
     { name: '其他', count: allItems.filter((item) => item.type !== 'task' && !isMemoryType(item.type)).length },
   ]
-  const memoryItems = allItems.filter((item) => {
+  const usesGlobalSearch = normalizedQuery.length >= 2 && !activeDomain
+  const searchableItems = usesGlobalSearch ? (globalSearchQuery.data ?? []) : allItems
+  const memoryItems = searchableItems.filter((item) => {
     const tags = Array.isArray(item.tags) ? item.tags : []
     const matchesCategory = activeTag === '全部'
       || (activeTag === '任务' && item.type === 'task')
       || (activeTag === '记忆' && isMemoryType(item.type))
       || (activeTag === '其他' && item.type !== 'task' && !isMemoryType(item.type))
     const searchText = `${item.title} ${sanitizeBodyForDisplay(item.body)} ${item.domain ?? ''} ${tags.join(' ')}`.toLowerCase()
-    return matchesCategory && searchText.includes(query.trim().toLowerCase())
+    return matchesCategory && (!usesGlobalSearch || searchText.includes(normalizedQuery.toLowerCase()))
   })
   const selectedItemTags = Array.isArray(selectedItem?.tags) ? selectedItem.tags : []
   const relatedItems = selectedItem
@@ -224,7 +238,7 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
       {/* All Memories */}
       <div>
         <div className="type-title text-nesio-ink mb-3">
-          全部记忆映射 · {allItems.length} 条
+          {usesGlobalSearch ? `全库搜索 · ${memoryItems.length} 条` : `全部记忆映射 · ${allItems.length} 条`}
         </div>
 
         {/* Tags */}
@@ -289,7 +303,13 @@ export default function MemoryPage({ onBack, initialDomainHint, onAsk }: Props) 
           })}
           {memoryItems.length === 0 && (
             <div className="type-body text-nesio-muted">
-              {activeDomain ? `当前领域「${activeDomain}」下还没有云端记忆映射。` : '当前筛选下还没有云端记忆映射。'}
+              {globalSearchQuery.isLoading
+                ? '正在搜索已保存内容…'
+                : activeDomain
+                  ? `当前领域「${activeDomain}」下还没有云端记忆映射。`
+                  : usesGlobalSearch
+                    ? '没有找到匹配的已保存内容。'
+                    : '当前筛选下还没有云端记忆映射。'}
             </div>
           )}
         </div>
