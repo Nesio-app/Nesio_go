@@ -227,6 +227,11 @@ export const moods = {
   create: (mood: string) => api.post<{ id: string; mood: string; occurred_at: string }>('/moods', { mood }),
 }
 
+export const pushDevices = {
+  register: (token: string, platform: string) => api.post('/push/devices', { token, platform }),
+  remove: (token: string) => api.delete('/push/devices', { data: { token } }),
+}
+
 export const medicine = {
   list: () => api.get('/medicine'),
   ocr: (data: { name: string; dosage?: string; frequency?: string; start_date?: string; end_date?: string; image_url?: string }) =>

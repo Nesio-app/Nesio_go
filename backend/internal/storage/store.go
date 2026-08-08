@@ -313,6 +313,16 @@ CREATE TABLE IF NOT EXISTS mood_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_mood_entries_user_time ON mood_entries(user_id, occurred_at DESC);
 
+CREATE TABLE IF NOT EXISTS push_devices (
+	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+	token text NOT NULL UNIQUE,
+	platform text NOT NULL,
+	created_at timestamptz NOT NULL DEFAULT now(),
+	updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_push_devices_user ON push_devices(user_id, updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS memory_embeddings (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid REFERENCES users(id) ON DELETE CASCADE,

@@ -106,6 +106,8 @@ func (s *Server) registerRoutes() {
 	api.POST("/medications", s.handleCreateMedication)
 	api.GET("/moods", s.handleListMoods)
 	api.POST("/moods", s.handleCreateMood)
+	api.POST("/push/devices", s.handleRegisterPushDevice)
+	api.DELETE("/push/devices", s.handleDeletePushDevice)
 	api.GET("/daily-briefs/today", s.handleGetDailyBrief)
 	api.POST("/daily-briefs/generate", s.handleGenerateDailyBrief)
 

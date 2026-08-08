@@ -5,7 +5,7 @@ import {
   IconSun, IconShield, IconGift, IconHelp, IconChevronRight,
   IconSettings, IconArrowLeft, IconMapPin, IconHeart, IconSparkles, IconActivity
 } from '../icons'
-import { connectors as connectorsApi, dailyBriefs, dataExport, gmail, user as userApi, type UserProfile } from '../api/client'
+import { connectors as connectorsApi, dailyBriefs, dataExport, gmail, pushDevices, user as userApi, type UserProfile } from '../api/client'
 import { clearOfflineDataForCurrentUser } from '../api/offlineQueue'
 
 interface VisionPlugin {
@@ -274,8 +274,17 @@ export default function SettingsPage({ onBack, themeMode, palette, onThemeChange
       setDeviceStatus('推送权限未授权。')
       return
     }
-    const token = await pushNotificationPlugin.getDeviceToken()
-    setDeviceStatus(token.token ? `推送令牌：${token.token}` : '已授权，但当前没有设备令牌。')
+    try {
+      const token = await pushNotificationPlugin.getDeviceToken()
+      if (!token.token) {
+        setDeviceStatus('已授权，但当前没有设备令牌。')
+        return
+      }
+      await pushDevices.register(token.token, Capacitor.getPlatform())
+      setDeviceStatus('推送权限和当前设备已注册。')
+    } catch {
+      setDeviceStatus('推送已授权，但设备注册失败，请检查网络后重试。')
+    }
   }
 
   const readHealthSteps = async () => {
