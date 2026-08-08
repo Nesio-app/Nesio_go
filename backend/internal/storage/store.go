@@ -73,9 +73,11 @@ CREATE TABLE IF NOT EXISTS users (
     display_name text NOT NULL DEFAULT '',
     timezone text NOT NULL DEFAULT 'Asia/Shanghai',
     locale text NOT NULL DEFAULT 'zh',
+    onboarded_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarded_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
 	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -113,6 +115,10 @@ CREATE TABLE IF NOT EXISTS life_nodes (
 );
 CREATE INDEX IF NOT EXISTS idx_nodes_user_status ON life_nodes(user_id, status, due_date);
 CREATE INDEX IF NOT EXISTS idx_nodes_user_domain ON life_nodes(user_id, domain);
+UPDATE users
+SET onboarded_at = created_at
+WHERE onboarded_at IS NULL
+  AND EXISTS (SELECT 1 FROM life_nodes WHERE life_nodes.user_id = users.id);
 
 CREATE TABLE IF NOT EXISTS assets (
 	id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

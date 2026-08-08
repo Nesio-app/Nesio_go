@@ -15,7 +15,7 @@ import (
 func (s *Server) handleGetMe(c echo.Context) error {
 	userID := c.Get("user_id").(uuid.UUID)
 	var user models.User
-	err := s.store.DB.Get(&user, "SELECT id, email, display_name, timezone, locale, created_at FROM users WHERE id = $1", userID)
+	err := s.store.DB.Get(&user, "SELECT id, email, display_name, timezone, locale, onboarded_at, created_at FROM users WHERE id = $1", userID)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "user not found")
 	}
@@ -23,9 +23,10 @@ func (s *Server) handleGetMe(c echo.Context) error {
 }
 
 type UpdateMeRequest struct {
-	DisplayName *string `json:"display_name,omitempty"`
-	Timezone    *string `json:"timezone,omitempty"`
-	Locale      *string `json:"locale,omitempty"`
+	DisplayName         *string `json:"display_name,omitempty"`
+	Timezone            *string `json:"timezone,omitempty"`
+	Locale              *string `json:"locale,omitempty"`
+	OnboardingCompleted *bool   `json:"onboarding_completed,omitempty"`
 }
 
 func (s *Server) handleUpdateMe(c echo.Context) error {
@@ -41,28 +42,42 @@ func (s *Server) handleUpdateMe(c echo.Context) error {
 	query := "UPDATE users SET"
 	args := []any{}
 	idx := 1
+	hasUpdate := false
 	if req.DisplayName != nil {
 		query += fmt.Sprintf(" display_name = $%d", idx)
 		args = append(args, *req.DisplayName)
 		idx++
+		hasUpdate = true
 	}
 	if req.Timezone != nil {
-		if idx > 1 {
+		if hasUpdate {
 			query += ","
 		}
 		query += fmt.Sprintf(" timezone = $%d", idx)
 		args = append(args, *req.Timezone)
 		idx++
+		hasUpdate = true
 	}
 	if req.Locale != nil {
-		if idx > 1 {
+		if hasUpdate {
 			query += ","
 		}
 		query += fmt.Sprintf(" locale = $%d", idx)
 		args = append(args, *req.Locale)
 		idx++
+		hasUpdate = true
 	}
-	if len(args) == 0 {
+	if req.OnboardingCompleted != nil {
+		if !*req.OnboardingCompleted {
+			return echo.NewHTTPError(http.StatusBadRequest, "onboarding_completed can only be set to true")
+		}
+		if hasUpdate {
+			query += ","
+		}
+		query += " onboarded_at = COALESCE(onboarded_at, now())"
+		hasUpdate = true
+	}
+	if !hasUpdate {
 		return s.handleGetMe(c)
 	}
 	query += fmt.Sprintf(" WHERE id = $%d", idx)

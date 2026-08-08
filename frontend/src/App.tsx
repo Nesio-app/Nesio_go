@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import TabBar from './components/TabBar'
 import TodayPage from './pages/TodayPage'
 import ChatPage from './pages/ChatPage'
@@ -11,12 +12,15 @@ import CapturePage from './pages/CapturePage'
 import RecognitionResultPage from './pages/RecognitionResultPage'
 import ItemDetailPage from './pages/ItemDetailPage'
 import RoomsPage from './pages/RoomsPage'
+import OnboardingSheet from './components/OnboardingSheet'
+import { user, type UserProfile } from './api/client'
 
 type Tab = 'today' | 'chat' | 'memory' | 'settings' | 'domains' | 'capture' | 'recognition' | 'items' | 'item-detail' | 'rooms'
 type ThemeMode = 'light' | 'dark'
 type Palette = 'dawn' | 'ocean' | 'forest'
 
 export default function App() {
+  const queryClient = useQueryClient()
   const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(localStorage.getItem('token')))
   const [tab, setTab] = useState<Tab>('today')
   const [prevTab, setPrevTab] = useState<Tab>('today')
@@ -37,12 +41,20 @@ export default function App() {
   } | null>(null)
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => (localStorage.getItem('nesio-theme-mode') as ThemeMode) || 'light')
   const [palette, setPalette] = useState<Palette>(() => (localStorage.getItem('nesio-palette') as Palette) || 'dawn')
+  const profileQuery = useQuery({
+    queryKey: ['me'],
+    enabled: isAuthenticated,
+    queryFn: async () => (await user.me()).data as UserProfile,
+  })
 
   useEffect(() => {
-    const handleUnauthorized = () => setIsAuthenticated(false)
+    const handleUnauthorized = () => {
+      queryClient.removeQueries({ queryKey: ['me'] })
+      setIsAuthenticated(false)
+    }
     window.addEventListener('nesio:unauthorized', handleUnauthorized)
     return () => window.removeEventListener('nesio:unauthorized', handleUnauthorized)
-  }, [])
+  }, [queryClient])
 
   useEffect(() => {
     document.documentElement.dataset.theme = themeMode
@@ -213,6 +225,13 @@ export default function App() {
           }}
           onChange={(t) => {
             navigate(t as Tab)
+          }}
+        />
+      )}
+      {profileQuery.data && !profileQuery.data.onboarded_at && (
+        <OnboardingSheet
+          onComplete={async () => {
+            await queryClient.invalidateQueries({ queryKey: ['me'] })
           }}
         />
       )}

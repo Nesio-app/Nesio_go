@@ -280,7 +280,7 @@ export const relations = {
 
 export const user = {
   me: () => api.get<UserProfile>('/me'),
-  update: (data: Partial<Pick<UserProfile, 'display_name' | 'timezone' | 'locale'>>) => api.patch<UserProfile>('/me', data),
+  update: (data: Partial<Pick<UserProfile, 'display_name' | 'timezone' | 'locale'>> & { onboarding_completed?: true }) => api.patch<UserProfile>('/me', data),
   remove: (password: string) => api.delete('/me', { data: { password } }),
 }
 
@@ -290,6 +290,7 @@ export interface UserProfile {
   display_name: string
   timezone: string
   locale: 'zh' | 'en'
+  onboarded_at?: string | null
   created_at: string
 }
 

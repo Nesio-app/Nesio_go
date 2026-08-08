@@ -55,6 +55,7 @@ type User struct {
 	DisplayName  string    `db:"display_name" json:"display_name"`
 	Timezone     string    `db:"timezone" json:"timezone"`
 	Locale       string    `db:"locale" json:"locale"`
+	OnboardedAt  *time.Time `db:"onboarded_at" json:"onboarded_at,omitempty"`
 	CreatedAt    time.Time `db:"created_at" json:"created_at"`
 }
 
