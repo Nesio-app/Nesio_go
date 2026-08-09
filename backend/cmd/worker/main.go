@@ -21,6 +21,9 @@ func main() {
 		log.Fatalf("failed to init storage: %v", err)
 	}
 	defer store.Close()
+	if err := store.Migrate(); err != nil {
+		log.Fatalf("failed to migrate: %v", err)
+	}
 	if err := connector.MigrateLegacyCredentials(store); err != nil {
 		log.Fatalf("failed to migrate legacy connector credentials: %v", err)
 	}
