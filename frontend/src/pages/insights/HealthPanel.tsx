@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { health } from '../../api/client'
+import { health, medications } from '../../api/client'
 import { IconPlus } from '../../icons'
 import { PanelHeader } from './OverviewPanel'
 
@@ -111,7 +111,95 @@ export default function HealthPanel({ onBack }: Props) {
           还没有健康记录。记一条体重或血糖，趋势就会长出来。
         </div>
       )}
+
+      <MedicationsSection />
+
       <p className="type-caption text-nesio-muted text-center">健康信息仅供参考，不作诊断。</p>
+    </div>
+  )
+}
+
+interface Medication { id: string; name: string; dosage?: string; frequency?: string }
+
+function MedicationsSection() {
+  const qc = useQueryClient()
+  const [showAdd, setShowAdd] = useState(false)
+  const [name, setName] = useState('')
+  const [dosage, setDosage] = useState('')
+  const [frequency, setFrequency] = useState('')
+
+  const medsQuery = useQuery<Medication[]>({
+    queryKey: ['medications'],
+    queryFn: async () => (await medications.list()).data as Medication[],
+  })
+  const logQuery = useQuery<{ day: string; taken: string[] }>({
+    queryKey: ['med-log'],
+    queryFn: async () => (await medications.log()).data as { day: string; taken: string[] },
+  })
+
+  const addMutation = useMutation({
+    mutationFn: async () => { await medications.create({ name: name.trim(), dosage: dosage.trim() || undefined, frequency: frequency.trim() || undefined }) },
+    onSuccess: async () => {
+      setName(''); setDosage(''); setFrequency(''); setShowAdd(false)
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['medications'] }),
+        qc.invalidateQueries({ queryKey: ['health-overview'] }),
+      ])
+    },
+  })
+  const toggleMutation = useMutation({
+    mutationFn: async ({ medName, taken }: { medName: string; taken: boolean }) => {
+      if (taken) await medications.uncheck(medName)
+      else await medications.checkin(medName)
+    },
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: ['med-log'] }) },
+  })
+
+  const meds = medsQuery.data ?? []
+  const taken = new Set(logQuery.data?.taken ?? [])
+
+  return (
+    <div className="ui-card p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="type-title text-nesio-ink">用药</div>
+        <button onClick={() => setShowAdd((v) => !v)} className="type-caption text-nesio-accent flex items-center gap-1">
+          <IconPlus className="w-3.5 h-3.5" /> 记一种药
+        </button>
+      </div>
+
+      {showAdd && (
+        <div className="space-y-2">
+          <input className="ui-input" placeholder="药名" value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="flex gap-2">
+            <input className="ui-input" placeholder="剂量" value={dosage} onChange={(e) => setDosage(e.target.value)} />
+            <input className="ui-input" placeholder="频次" value={frequency} onChange={(e) => setFrequency(e.target.value)} />
+          </div>
+          <button onClick={() => addMutation.mutate()} disabled={!name.trim() || addMutation.isPending} className="ui-btn-secondary w-full">
+            {addMutation.isPending ? '记着…' : '记下'}
+          </button>
+        </div>
+      )}
+
+      {meds.map((m) => {
+        const isTaken = taken.has(m.name)
+        return (
+          <div key={m.id} className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="type-body text-nesio-ink truncate">{m.name}</div>
+              <div className="type-caption text-nesio-muted truncate">{[m.dosage, m.frequency].filter(Boolean).join(' · ') || '按需'}</div>
+            </div>
+            <button
+              onClick={() => toggleMutation.mutate({ medName: m.name, taken: isTaken })}
+              className={`ui-chip shrink-0 ${isTaken ? 'ui-chip-active' : ''}`}
+            >
+              {isTaken ? '已服' : '今天吃了'}
+            </button>
+          </div>
+        )
+      })}
+      {meds.length === 0 && !showAdd && (
+        <div className="type-caption text-nesio-muted">还没有在用药。点「记一种药」加一个，每天来打个卡。</div>
+      )}
     </div>
   )
 }

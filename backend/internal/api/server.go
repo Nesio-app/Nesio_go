@@ -163,6 +163,8 @@ func (s *Server) registerRoutes() {
 	api.POST("/finance/transactions", s.handleCreateFinTransaction)
 	api.DELETE("/finance/transactions/:id", s.handleDeleteFinTransaction)
 	api.GET("/finance/summary", s.handleFinSummary)
+	api.GET("/finance/budget", s.handleGetFinBudget)
+	api.PUT("/finance/budget", s.handleSetFinBudget)
 
 	// Relationships / contacts
 	api.GET("/contacts", s.handleListContacts)
@@ -178,6 +180,9 @@ func (s *Server) registerRoutes() {
 	api.POST("/health/readings", s.handleCreateHealthReading)
 	api.GET("/health/readings/series", s.handleHealthSeries)
 	api.GET("/health/overview", s.handleHealthOverview)
+	api.GET("/medications/log", s.handleListMedLog)
+	api.POST("/medications/log", s.handleMedCheckin)
+	api.DELETE("/medications/log", s.handleMedUncheck)
 
 	// User
 	api.GET("/me", s.handleGetMe)

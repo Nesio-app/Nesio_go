@@ -198,6 +198,9 @@ export const medications = {
   list: () => api.get('/medications'),
   create: (data: { name: string; dosage?: string; frequency?: string; start_date?: string; end_date?: string; image_url?: string }) =>
     api.post('/medications', data),
+  log: (day?: string) => api.get('/medications/log', { params: { day } }),
+  checkin: (name: string, day?: string) => api.post('/medications/log', { name, day }),
+  uncheck: (name: string, day?: string) => api.delete('/medications/log', { data: { name, day } }),
 }
 
 export const medicine = {
@@ -285,6 +288,9 @@ export const finance = {
   }) => api.post('/finance/transactions', data),
   deleteTransaction: (id: string) => api.delete(`/finance/transactions/${id}`),
   summary: (month?: string) => api.get('/finance/summary', { params: { month } }),
+  budget: () => api.get('/finance/budget'),
+  setBudget: (data: { total?: number | null; categories?: Record<string, number> }) =>
+    api.put('/finance/budget', data),
 }
 
 export const contacts = {

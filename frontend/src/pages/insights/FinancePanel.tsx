@@ -47,6 +47,17 @@ export default function FinancePanel({ onBack }: Props) {
     queryKey: ['fin-tx', month],
     queryFn: async () => (await finance.transactions(month)).data as Tx[],
   })
+  const budgetQuery = useQuery<{ total: number | null; categories: Record<string, number> }>({
+    queryKey: ['fin-budget'],
+    queryFn: async () => (await finance.budget()).data as { total: number | null; categories: Record<string, number> },
+  })
+
+  const [showBudget, setShowBudget] = useState(false)
+  const [budgetInput, setBudgetInput] = useState('')
+  const budgetMutation = useMutation({
+    mutationFn: async () => { await finance.setBudget({ total: Number(budgetInput) || 0 }) },
+    onSuccess: async () => { setShowBudget(false); await qc.invalidateQueries({ queryKey: ['fin-budget'] }) },
+  })
 
   const addMutation = useMutation({
     mutationFn: async () => {
@@ -80,13 +91,53 @@ export default function FinancePanel({ onBack }: Props) {
         <Kpi label="总资产" value={s?.total_assets} tone="calm" />
       </div>
 
+      {/* Budget block */}
+      <div className="ui-card-plain p-4">
+        {budgetQuery.data?.total ? (
+          <>
+            <div className="flex items-center justify-between">
+              <div className="type-caption text-nesio-muted">本月预算 ¥{budgetQuery.data.total.toFixed(0)}</div>
+              <button onClick={() => { setBudgetInput(String(budgetQuery.data?.total ?? '')); setShowBudget((v) => !v) }} className="type-caption text-nesio-accent">调整</button>
+            </div>
+            {(() => {
+              const total = budgetQuery.data!.total!
+              const spent = s?.expense ?? 0
+              const left = total - spent
+              const pct = Math.max(0, Math.min(100, (spent / total) * 100))
+              return (
+                <>
+                  <div className="type-h2 text-nesio-ink mt-1">还可以花 ¥{left.toFixed(0)}</div>
+                  <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ background: 'var(--portal-accent-soft)' }}>
+                    <div className="h-full rounded-full" style={{ width: `${pct}%`, background: left < 0 ? 'var(--status-risk)' : 'var(--portal-accent)' }} />
+                  </div>
+                </>
+              )
+            })()}
+          </>
+        ) : (
+          <button onClick={() => setShowBudget((v) => !v)} className="type-body text-nesio-accent">＋ 设本月预算</button>
+        )}
+        {showBudget && (
+          <div className="flex gap-2 mt-3">
+            <input className="ui-input" inputMode="decimal" placeholder="月总预算" value={budgetInput} onChange={(e) => setBudgetInput(e.target.value)} />
+            <button onClick={() => budgetMutation.mutate()} disabled={!budgetInput || budgetMutation.isPending} className="ui-btn-primary px-4">存</button>
+          </div>
+        )}
+      </div>
+
       {(s?.by_category ?? []).length > 0 && (
         <div className="ui-card-plain p-4">
           <div className="type-caption text-nesio-muted mb-3">支出构成</div>
-          <div className="flex flex-wrap gap-2">
-            {s!.by_category.map((c) => (
-              <span key={c.category} className="ui-chip">{c.category} · ¥{c.total.toFixed(0)}</span>
-            ))}
+          <div className="flex items-center gap-4">
+            <Donut data={s!.by_category} />
+            <div className="flex-1 flex flex-wrap gap-2">
+              {s!.by_category.map((c, i) => (
+                <span key={c.category} className="ui-chip">
+                  <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: donutColor(i) }} />
+                  {c.category} · ¥{c.total.toFixed(0)}
+                </span>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -140,6 +191,47 @@ export default function FinancePanel({ onBack }: Props) {
         )}
       </div>
     </div>
+  )
+}
+
+const DONUT_COLORS = [
+  'var(--portal-accent)', 'var(--status-calm)', 'var(--status-gentle)', 'var(--status-go)',
+  'var(--portal-blue-mid)', 'var(--status-risk)', 'var(--portal-blue-light)', 'var(--portal-muted)',
+]
+function donutColor(i: number): string {
+  return DONUT_COLORS[i % DONUT_COLORS.length]
+}
+
+function Donut({ data }: { data: Array<{ category: string; total: number }> }) {
+  const sum = data.reduce((acc, d) => acc + d.total, 0)
+  const size = 72
+  const r = 28
+  const c = 2 * Math.PI * r
+  let acc = 0
+  return (
+    <svg viewBox={`0 0 ${size} ${size}`} style={{ width: '72px', height: '72px' }}>
+      <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" style={{ stroke: 'var(--portal-accent-soft)' }} strokeWidth={12} />
+        {sum > 0 && data.map((d, i) => {
+          const seg = (d.total / sum) * c
+          const el = (
+            <circle
+              key={d.category}
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              fill="none"
+              style={{ stroke: donutColor(i) }}
+              strokeWidth={12}
+              strokeDasharray={`${seg} ${c - seg}`}
+              strokeDashoffset={-acc}
+            />
+          )
+          acc += seg
+          return el
+        })}
+      </g>
+    </svg>
   )
 }
 

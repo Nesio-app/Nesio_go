@@ -146,3 +146,72 @@ func (s *Server) handleHealthOverview(c echo.Context) error {
 		"medications": medCount,
 	})
 }
+
+func medLogDay(c echo.Context) string {
+	day := strings.TrimSpace(c.QueryParam("day"))
+	if day == "" {
+		day = time.Now().UTC().Format("2006-01-02")
+	}
+	return day
+}
+
+type medCheckinRequest struct {
+	Name string `json:"name"`
+	Day  string `json:"day"`
+}
+
+// handleListMedLog returns the medication names checked-in for a given day.
+func (s *Server) handleListMedLog(c echo.Context) error {
+	userID := c.Get("user_id").(uuid.UUID)
+	day := medLogDay(c)
+	names := make([]string, 0)
+	err := s.store.DB.Select(&names, `
+		SELECT med_name FROM med_log WHERE user_id = $1 AND day = $2::date ORDER BY med_name
+	`, userID, day)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"day": day, "taken": names})
+}
+
+func (s *Server) handleMedCheckin(c echo.Context) error {
+	userID := c.Get("user_id").(uuid.UUID)
+	var req medCheckinRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		return echo.NewHTTPError(http.StatusBadRequest, "name is required")
+	}
+	day := req.Day
+	if strings.TrimSpace(day) == "" {
+		day = time.Now().UTC().Format("2006-01-02")
+	}
+	_, err := s.store.DB.Exec(`
+		INSERT INTO med_log (user_id, day, med_name) VALUES ($1, $2::date, $3)
+		ON CONFLICT (user_id, day, med_name) DO NOTHING
+	`, userID, day, req.Name)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"day": day, "name": req.Name, "taken": true})
+}
+
+func (s *Server) handleMedUncheck(c echo.Context) error {
+	userID := c.Get("user_id").(uuid.UUID)
+	var req medCheckinRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	day := req.Day
+	if strings.TrimSpace(day) == "" {
+		day = time.Now().UTC().Format("2006-01-02")
+	}
+	_, err := s.store.DB.Exec(`
+		DELETE FROM med_log WHERE user_id = $1 AND day = $2::date AND med_name = $3
+	`, userID, day, req.Name)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"day": day, "name": req.Name, "taken": false})
+}

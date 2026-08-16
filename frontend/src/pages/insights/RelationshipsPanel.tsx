@@ -61,9 +61,15 @@ export default function RelationshipsPanel({ onBack }: Props) {
     return <ContactDetail id={selectedId} onBack={() => setSelectedId(null)} />
   }
 
+  const all = listQuery.data ?? []
+  const reachOut = all.filter((c) => c.reach_out)
+  const birthdays = all
+    .map((c) => ({ c, days: daysUntilBirthday(c.birthday) }))
+    .filter((b) => b.days != null && b.days! <= 14)
+    .sort((a, b) => (a.days! - b.days!))
   const grouped = CLOSENESS.map((tier) => ({
     ...tier,
-    people: (listQuery.data ?? []).filter((c) => (c.closeness || 'acquaintance') === tier.key),
+    people: all.filter((c) => (c.closeness || 'acquaintance') === tier.key),
   }))
 
   return (
@@ -90,6 +96,29 @@ export default function RelationshipsPanel({ onBack }: Props) {
           <button onClick={() => addMutation.mutate()} disabled={!name.trim() || addMutation.isPending} className="ui-btn-primary w-full">
             {addMutation.isPending ? '存着…' : '保存'}
           </button>
+        </div>
+      )}
+
+      {birthdays.length > 0 && (
+        <div className="ui-card p-4 space-y-2">
+          <div className="type-caption text-nesio-muted">近期生日</div>
+          {birthdays.map((b) => (
+            <button key={b.c.id} onClick={() => setSelectedId(b.c.id)} className="w-full flex items-center justify-between text-left">
+              <span className="type-body text-nesio-ink">{b.c.name}</span>
+              <span className="ui-chip" style={{ color: 'var(--status-gentle)' }}>{b.days === 0 ? '就是今天' : `还有 ${b.days} 天`}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {reachOut.length > 0 && (
+        <div className="ui-card-plain p-4">
+          <div className="type-body text-nesio-ink">有 {reachOut.length} 位可以轻轻问候一下</div>
+          <div className="flex flex-wrap gap-2 mt-2">
+            {reachOut.slice(0, 6).map((c) => (
+              <button key={c.id} onClick={() => setSelectedId(c.id)} className="ui-chip">{c.name}</button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -201,4 +230,17 @@ function ContactDetail({ id, onBack }: { id: string; onBack: () => void }) {
 
 function closenessLabel(k?: string): string {
   return k === 'core' ? '核心' : k === 'close' ? '亲近' : '一般'
+}
+
+function daysUntilBirthday(birthday?: string): number | null {
+  if (!birthday) return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday.trim())
+  if (!m) return null
+  const month = Number(m[2]) - 1
+  const day = Number(m[3])
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  let next = new Date(now.getFullYear(), month, day)
+  if (next < today) next = new Date(now.getFullYear() + 1, month, day)
+  return Math.round((next.getTime() - today.getTime()) / 86400000)
 }

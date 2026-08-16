@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nesio-app/Nesio_go/internal/models"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 )
@@ -226,4 +227,50 @@ func (s *Server) handleFinSummary(c echo.Context) error {
 		"total_assets": totalAssets,
 		"by_category":  byCategory,
 	})
+}
+
+type budgetPayload struct {
+	Total      *float64           `json:"total"`
+	Categories map[string]float64 `json:"categories"`
+}
+
+func (s *Server) handleGetFinBudget(c echo.Context) error {
+	userID := c.Get("user_id").(uuid.UUID)
+	var row struct {
+		Total      *float64        `db:"total"`
+		Categories models.JSONMap  `db:"categories"`
+	}
+	err := s.store.DB.Get(&row, `SELECT total, categories FROM fin_budgets WHERE user_id = $1`, userID)
+	if err != nil {
+		// No budget yet — return empty shape.
+		return c.JSON(http.StatusOK, budgetPayload{Total: nil, Categories: map[string]float64{}})
+	}
+	categories := map[string]float64{}
+	for k, v := range row.Categories {
+		if f, ok := v.(float64); ok {
+			categories[k] = f
+		}
+	}
+	return c.JSON(http.StatusOK, budgetPayload{Total: row.Total, Categories: categories})
+}
+
+func (s *Server) handleSetFinBudget(c echo.Context) error {
+	userID := c.Get("user_id").(uuid.UUID)
+	var req budgetPayload
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	cats := models.JSONMap{}
+	for k, v := range req.Categories {
+		cats[k] = v
+	}
+	_, err := s.store.DB.Exec(`
+		INSERT INTO fin_budgets (user_id, total, categories, updated_at)
+		VALUES ($1, $2, $3, now())
+		ON CONFLICT (user_id) DO UPDATE SET total = $2, categories = $3, updated_at = now()
+	`, userID, req.Total, cats)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, req)
 }

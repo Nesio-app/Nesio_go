@@ -345,6 +345,24 @@ CREATE TABLE IF NOT EXISTS health_readings (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_health_readings_user_name ON health_readings(user_id, name, measured_at);
+
+-- ── Finance budget (one row per user) ──
+CREATE TABLE IF NOT EXISTS fin_budgets (
+    user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    total numeric(14,2),
+    categories jsonb NOT NULL DEFAULT '{}',
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ── Medication daily check-in log ──
+CREATE TABLE IF NOT EXISTS med_log (
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    day date NOT NULL,
+    med_name text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, day, med_name)
+);
+CREATE INDEX IF NOT EXISTS idx_med_log_user_day ON med_log(user_id, day);
 `
 	_, err := s.DB.Exec(schema)
 	return err
