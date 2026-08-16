@@ -40,7 +40,7 @@ export default function TabBar({ active, onChange, onCameraPress, onAskPress }: 
   }
 
   return (
-    <nav className="tabbar-safe bg-nesio-tabBar border-t border-nesio-border px-6 pt-3 flex items-center justify-between shrink-0">
+    <nav className="tabbar-safe bg-nesio-tabBar backdrop-blur-md border-t border-nesio-border px-6 pt-3 flex items-center justify-between shrink-0">
       <button
         onClick={() => onChange('today')}
         className={`flex flex-col items-center gap-1 transition active:scale-95 ${active === 'today' ? 'text-nesio-accent' : 'text-nesio-muted'}`}
@@ -56,7 +56,7 @@ export default function TabBar({ active, onChange, onCameraPress, onAskPress }: 
         onPointerCancel={onCenterUp}
         className="relative -mt-8 active:scale-95 transition"
       >
-        <div className="w-16 h-16 rounded-full bg-nesio-accent flex items-center justify-center shadow-float">
+        <div className="w-16 h-16 rounded-full bg-nesio-accent flex items-center justify-center shadow-fab">
           <IconHexagon className="w-8 h-8 text-white" />
         </div>
       </button>

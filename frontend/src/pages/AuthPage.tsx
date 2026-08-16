@@ -94,9 +94,9 @@ export default function AuthPage({ onAuthenticated }: Props) {
     <main className="h-full bg-nesio-bg px-5 py-8 flex items-center justify-center">
       <section className="w-full max-w-sm">
         <div className="mb-8">
-          <div className="w-12 h-12 rounded-xl bg-nesio-accent mb-5" />
-          <h1 className="type-display text-nesio-ink">Nesio</h1>
-          <p className="mt-2 type-body text-nesio-muted">登录后，你的任务和记忆会保存到云端。</p>
+          <div className="w-12 h-12 rounded-xl bg-nesio-accent mb-5 shadow-fab" />
+          <h1 className="type-display font-serif text-nesio-ink">Nesio</h1>
+          <p className="mt-2 type-body text-nesio-muted">少记一点。多生活一点。登录后，你的记忆会安静地留在云端。</p>
         </div>
 
         <form onSubmit={submit} className="space-y-4">
