@@ -204,20 +204,27 @@ function MedicationsSection() {
   )
 }
 
+interface MedStart { name: string; start_date?: string }
+
 function MetricDetail({ name, onBack }: { name: string; onBack: () => void }) {
   const seriesQuery = useQuery<Reading[]>({
     queryKey: ['health-series', name],
     queryFn: async () => (await health.series(name)).data as Reading[],
   })
+  const medsQuery = useQuery<MedStart[]>({
+    queryKey: ['medications'],
+    queryFn: async () => (await medications.list()).data as MedStart[],
+  })
   const rows = seriesQuery.data ?? []
   const latest = rows[rows.length - 1]
+  const meds = (medsQuery.data ?? []).filter((m) => m.start_date)
 
   return (
     <div className="px-5 pt-6 pb-4 space-y-5">
       <PanelHeader title={name} subtitle={latest ? `最近 ${latest.value} ${latest.unit}` : undefined} onBack={onBack} />
       <div className="ui-card-plain p-4">
-        <div className="type-caption text-nesio-muted mb-2">趋势</div>
-        <TrendChart rows={rows} />
+        <div className="type-caption text-nesio-muted mb-2">趋势{meds.length > 0 ? ' · 竖虚线是开始吃药的日子' : ''}</div>
+        <TrendChart rows={rows} meds={meds} />
       </div>
       <div className="space-y-2">
         <div className="type-caption text-nesio-muted px-1">每次读数</div>
@@ -234,7 +241,7 @@ function MetricDetail({ name, onBack }: { name: string; onBack: () => void }) {
   )
 }
 
-function TrendChart({ rows }: { rows: Reading[] }) {
+function TrendChart({ rows, meds = [] }: { rows: Reading[]; meds?: MedStart[] }) {
   if (rows.length < 2) {
     return <div className="type-caption text-nesio-muted">数据不足，无法画趋势。</div>
   }
@@ -246,18 +253,29 @@ function TrendChart({ rows }: { rows: Reading[] }) {
   let max = Math.max(...values)
   rows.forEach((r) => { if (r.low != null) min = Math.min(min, r.low); if (r.high != null) max = Math.max(max, r.high) })
   if (max === min) max = min + 1
-  const x = (i: number) => pad + (i * (w - 2 * pad)) / (rows.length - 1)
+  const ts = (d: string) => new Date(d).getTime()
+  const tMin = ts(rows[0].measured_at)
+  const tMax = ts(rows[rows.length - 1].measured_at)
+  const span = tMax - tMin || 1
+  const xForTime = (t: number) => pad + ((t - tMin) / span) * (w - 2 * pad)
+  const x = (i: number) => xForTime(ts(rows[i].measured_at))
   const y = (v: number) => h - pad - ((v - min) * (h - 2 * pad)) / (max - min)
   const points = rows.map((r, i) => `${x(i)},${y(r.value)}`).join(' ')
   const band = rows[0].low != null && rows[0].high != null
     ? { yTop: y(rows[0].high!), yBot: y(rows[0].low!) }
     : null
+  const medLines = meds
+    .map((m) => ({ name: m.name, t: ts(String(m.start_date).slice(0, 10)) }))
+    .filter((m) => !Number.isNaN(m.t) && m.t >= tMin && m.t <= tMax)
 
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="w-full" style={{ height: '90px' }}>
       {band && (
         <rect x={0} y={band.yTop} width={w} height={Math.max(0, band.yBot - band.yTop)} style={{ fill: 'var(--status-go)', opacity: 0.12 }} />
       )}
+      {medLines.map((m, i) => (
+        <line key={i} x1={xForTime(m.t)} y1={0} x2={xForTime(m.t)} y2={h} style={{ stroke: 'var(--status-gentle)', strokeWidth: 1 }} strokeDasharray="3 3" />
+      ))}
       <polyline points={points} fill="none" style={{ stroke: 'var(--portal-accent)', strokeWidth: 2 }} strokeLinejoin="round" strokeLinecap="round" />
       {rows.map((r, i) => (
         <circle key={r.id} cx={x(i)} cy={y(r.value)} r={2.5} style={{ fill: 'var(--portal-accent)' }} />

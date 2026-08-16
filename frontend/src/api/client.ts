@@ -291,6 +291,7 @@ export const finance = {
   budget: () => api.get('/finance/budget'),
   setBudget: (data: { total?: number | null; categories?: Record<string, number> }) =>
     api.put('/finance/budget', data),
+  trend: () => api.get('/finance/trend'),
 }
 
 export const contacts = {
@@ -320,4 +321,42 @@ export const insights = {
 export const memoryNodes = {
   get: (id: string) => api.get(`/memories/${id}`),
   context: (id: string) => api.get(`/memories/${id}/context`),
+  search: (q: string) => api.get('/memory/search', { params: { q } }),
+}
+
+export const fitness = {
+  workouts: () => api.get('/fitness/workouts'),
+  createWorkout: (data: { name: string; duration_min?: number; workout_date?: string; notes?: string }) =>
+    api.post('/fitness/workouts', data),
+  deleteWorkout: (id: string) => api.delete(`/fitness/workouts/${id}`),
+}
+
+export const music = {
+  tracks: () => api.get('/music/tracks'),
+  createTrack: (data: { title: string; artist?: string; playlist?: string }) => api.post('/music/tracks', data),
+  deleteTrack: (id: string) => api.delete(`/music/tracks/${id}`),
+}
+
+export const dictionary = {
+  words: () => api.get('/dictionary/words'),
+  createWord: (data: { word: string; reading?: string; definition?: string }) => api.post('/dictionary/words', data),
+  deleteWord: (id: string) => api.delete(`/dictionary/words/${id}`),
+}
+
+export const reading = {
+  items: () => api.get('/reading/items'),
+  createItem: (data: { title: string; url?: string }) => api.post('/reading/items', data),
+  toggle: (id: string) => api.post(`/reading/items/${id}/toggle`),
+  remove: (id: string) => api.delete(`/reading/items/${id}`),
+}
+
+export const chores = {
+  list: () => api.get('/chores'),
+  create: (data: { title: string; assignee?: string; due_date?: string }) => api.post('/chores', data),
+  toggle: (id: string) => api.post(`/chores/${id}/toggle`),
+  remove: (id: string) => api.delete(`/chores/${id}`),
+}
+
+export const timeline = {
+  list: () => api.get('/timeline'),
 }

@@ -31,18 +31,36 @@ const RELATION_LABEL: Record<string, string> = {
 
 export default function MemoryContextPanel({ onBack }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [q, setQ] = useState('')
+  const query = q.trim()
 
   const listQuery = useQuery<Node[]>({
     queryKey: ['memories'],
     queryFn: async () => (await memories.list()).data as Node[],
   })
+  const searchQuery = useQuery<Array<Node & { score: number }>>({
+    queryKey: ['memory-search', query],
+    queryFn: async () => (await memoryNodes.search(query)).data as Array<Node & { score: number }>,
+    enabled: query.length >= 1,
+  })
 
   if (selectedId) return <MemoryContext id={selectedId} onOpen={setSelectedId} onBack={() => setSelectedId(null)} />
 
-  const rows = listQuery.data ?? []
+  const rows = query.length >= 1 ? (searchQuery.data ?? []) : (listQuery.data ?? [])
   return (
     <div className="px-5 pt-6 pb-4 space-y-5">
-      <PanelHeader title="记忆 · 脉络" subtitle="点开一条，看它连着什么" onBack={onBack} />
+      <PanelHeader title="记忆 · 脉络" subtitle="搜一句，或点开一条看它连着什么" onBack={onBack} />
+      <input
+        className="ui-input"
+        placeholder="搜记忆（语义 · 关键词/标签加权）"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      {query.length >= 1 && (
+        <div className="type-caption text-nesio-muted px-1">
+          {searchQuery.isFetching ? '正在搜…' : `找到 ${rows.length} 条`}
+        </div>
+      )}
       <div className="space-y-2">
         {rows.map((n) => (
           <button key={n.id} onClick={() => setSelectedId(n.id)} className="ui-card-plain w-full px-3 py-2.5 flex items-center gap-3 text-left active:scale-[0.99] transition">
@@ -58,7 +76,7 @@ export default function MemoryContextPanel({ onBack }: Props) {
         ))}
         {rows.length === 0 && (
           <div className="ui-card-plain px-3 py-6 text-center type-caption text-nesio-muted">
-            还没有记忆。回到今天，说一句，它就会出现在这里。
+            {query.length >= 1 ? '没搜到，换个说法或关键词再试试。' : '还没有记忆。回到今天，说一句，它就会出现在这里。'}
           </div>
         )}
       </div>

@@ -51,11 +51,23 @@ export default function FinancePanel({ onBack }: Props) {
     queryKey: ['fin-budget'],
     queryFn: async () => (await finance.budget()).data as { total: number | null; categories: Record<string, number> },
   })
+  const trendQuery = useQuery<Array<{ ym: string; expense: number; income: number }>>({
+    queryKey: ['fin-trend'],
+    queryFn: async () => (await finance.trend()).data as Array<{ ym: string; expense: number; income: number }>,
+  })
 
   const [showBudget, setShowBudget] = useState(false)
   const [budgetInput, setBudgetInput] = useState('')
+  const [catBudgets, setCatBudgets] = useState<Record<string, string>>({})
   const budgetMutation = useMutation({
-    mutationFn: async () => { await finance.setBudget({ total: Number(budgetInput) || 0 }) },
+    mutationFn: async () => {
+      const categories: Record<string, number> = {}
+      for (const [k, v] of Object.entries(catBudgets)) {
+        const n = Number(v)
+        if (n > 0) categories[k] = n
+      }
+      await finance.setBudget({ total: Number(budgetInput) || 0, categories })
+    },
     onSuccess: async () => { setShowBudget(false); await qc.invalidateQueries({ queryKey: ['fin-budget'] }) },
   })
 
@@ -113,17 +125,49 @@ export default function FinancePanel({ onBack }: Props) {
                 </>
               )
             })()}
+            {Object.keys(budgetQuery.data.categories ?? {}).length > 0 && (
+              <div className="mt-3 space-y-2">
+                {Object.entries(budgetQuery.data.categories).map(([cat, limit]) => {
+                  const spent = (s?.by_category ?? []).find((b) => b.category === cat)?.total ?? 0
+                  const pct = Math.max(0, Math.min(100, (spent / limit) * 100))
+                  return (
+                    <div key={cat}>
+                      <div className="flex justify-between type-caption text-nesio-muted">
+                        <span>{cat}</span><span>¥{spent.toFixed(0)} / ¥{limit.toFixed(0)}</span>
+                      </div>
+                      <div className="mt-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--portal-accent-soft)' }}>
+                        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: spent > limit ? 'var(--status-risk)' : 'var(--portal-accent)' }} />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </>
         ) : (
           <button onClick={() => setShowBudget((v) => !v)} className="type-body text-nesio-accent">＋ 设本月预算</button>
         )}
         {showBudget && (
-          <div className="flex gap-2 mt-3">
+          <div className="mt-3 space-y-2">
             <input className="ui-input" inputMode="decimal" placeholder="月总预算" value={budgetInput} onChange={(e) => setBudgetInput(e.target.value)} />
-            <button onClick={() => budgetMutation.mutate()} disabled={!budgetInput || budgetMutation.isPending} className="ui-btn-primary px-4">存</button>
+            <div className="type-caption text-nesio-muted">分类预算（可选）</div>
+            {CATEGORIES.slice(0, 5).map((cat) => (
+              <div key={cat} className="flex items-center gap-2">
+                <span className="type-caption text-nesio-ink w-14">{cat}</span>
+                <input className="ui-input" inputMode="decimal" placeholder="不限" value={catBudgets[cat] ?? ''} onChange={(e) => setCatBudgets((m) => ({ ...m, [cat]: e.target.value }))} />
+              </div>
+            ))}
+            <button onClick={() => budgetMutation.mutate()} disabled={!budgetInput || budgetMutation.isPending} className="ui-btn-primary w-full">存</button>
           </div>
         )}
       </div>
+
+      {(trendQuery.data ?? []).length > 0 && (
+        <div className="ui-card-plain p-4">
+          <div className="type-caption text-nesio-muted mb-3">月度趋势</div>
+          <TrendBars data={trendQuery.data!} />
+        </div>
+      )}
 
       {(s?.by_category ?? []).length > 0 && (
         <div className="ui-card-plain p-4">
@@ -200,6 +244,23 @@ const DONUT_COLORS = [
 ]
 function donutColor(i: number): string {
   return DONUT_COLORS[i % DONUT_COLORS.length]
+}
+
+function TrendBars({ data }: { data: Array<{ ym: string; expense: number; income: number }> }) {
+  const max = Math.max(1, ...data.map((d) => Math.max(d.expense, d.income)))
+  return (
+    <div className="flex items-end justify-between gap-2" style={{ height: '96px' }}>
+      {data.map((d) => (
+        <div key={d.ym} className="flex-1 flex flex-col items-center gap-1 justify-end">
+          <div className="w-full flex items-end justify-center gap-0.5" style={{ height: '72px' }}>
+            <div className="rounded-t" style={{ width: '40%', height: `${(d.income / max) * 100}%`, background: 'var(--status-go)', opacity: 0.55 }} title={`收入 ¥${d.income.toFixed(0)}`} />
+            <div className="rounded-t" style={{ width: '40%', height: `${(d.expense / max) * 100}%`, background: 'var(--portal-accent)' }} title={`支出 ¥${d.expense.toFixed(0)}`} />
+          </div>
+          <span className="type-caption text-nesio-muted">{d.ym.slice(5)}月</span>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function Donut({ data }: { data: Array<{ category: string; total: number }> }) {

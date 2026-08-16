@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { contacts } from '../../api/client'
+import { contacts, memoryNodes } from '../../api/client'
 import { IconPlus, IconUser } from '../../icons'
 import { PanelHeader } from './OverviewPanel'
 
@@ -173,12 +173,28 @@ function ContactDetail({ id, onBack }: { id: string; onBack: () => void }) {
     onSuccess: async () => { setRecTitle(''); await qc.invalidateQueries({ queryKey: ['contact', id] }) },
   })
 
+  const egoQuery = useQuery<{ explicit: Array<{ node: { id: string; title: string } }>; related: Array<{ id: string; title: string }> }>({
+    queryKey: ['contact-ego', id],
+    queryFn: async () => (await memoryNodes.context(id)).data as { explicit: Array<{ node: { id: string; title: string } }>; related: Array<{ id: string; title: string }> },
+  })
+
   const c = detailQuery.data?.contact
   const records = detailQuery.data?.records ?? []
+  const neighbors = [
+    ...(egoQuery.data?.explicit ?? []).map((e) => e.node.title),
+    ...(egoQuery.data?.related ?? []).map((n) => n.title),
+  ].slice(0, 6)
 
   return (
     <div className="px-5 pt-6 pb-4 space-y-5">
       <PanelHeader title={c?.name ?? '联系人'} subtitle={c?.relation || undefined} onBack={onBack} />
+
+      {neighbors.length > 0 && (
+        <div className="ui-card-plain p-4">
+          <div className="type-caption text-nesio-muted mb-2">关系网</div>
+          <EgoGraph center={c?.name ?? 'TA'} neighbors={neighbors} />
+        </div>
+      )}
 
       <div className="ui-card-plain p-4 flex items-center justify-around text-center">
         <div>
@@ -225,6 +241,39 @@ function ContactDetail({ id, onBack }: { id: string; onBack: () => void }) {
         {records.length === 0 && <div className="type-caption text-nesio-muted px-1">还没有往来记录。</div>}
       </div>
     </div>
+  )
+}
+
+function EgoGraph({ center, neighbors }: { center: string; neighbors: string[] }) {
+  const w = 300
+  const h = 160
+  const cx = w / 2
+  const cy = h / 2
+  const r = 58
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full" style={{ height: '160px' }}>
+      {neighbors.map((_, i) => {
+        const angle = (i / neighbors.length) * Math.PI * 2 - Math.PI / 2
+        const nx = cx + r * Math.cos(angle)
+        const ny = cy + r * Math.sin(angle)
+        return <line key={`l${i}`} x1={cx} y1={cy} x2={nx} y2={ny} style={{ stroke: 'var(--portal-line)', strokeWidth: 1 }} />
+      })}
+      {neighbors.map((name, i) => {
+        const angle = (i / neighbors.length) * Math.PI * 2 - Math.PI / 2
+        const nx = cx + r * Math.cos(angle)
+        const ny = cy + r * Math.sin(angle)
+        return (
+          <g key={`n${i}`}>
+            <circle cx={nx} cy={ny} r={5} style={{ fill: 'var(--portal-accent-soft-md)', stroke: 'var(--portal-accent)' }} />
+            <text x={nx} y={ny + (Math.sin(angle) >= 0 ? 16 : -10)} textAnchor="middle" style={{ fill: 'var(--portal-muted)', fontSize: '9px' }}>
+              {name.length > 6 ? name.slice(0, 6) + '…' : name}
+            </text>
+          </g>
+        )
+      })}
+      <circle cx={cx} cy={cy} r={16} style={{ fill: 'var(--portal-accent)' }} />
+      <text x={cx} y={cy + 3} textAnchor="middle" style={{ fill: 'white', fontSize: '9px' }}>{center.length > 4 ? center.slice(0, 4) : center}</text>
+    </svg>
   )
 }
 
