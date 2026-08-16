@@ -266,3 +266,52 @@ export const user = {
 export const dataExport = {
   run: () => api.post('/export'),
 }
+
+export const finance = {
+  accounts: () => api.get('/finance/accounts'),
+  createAccount: (data: { name: string; type?: string; currency?: string; balance?: number }) =>
+    api.post('/finance/accounts', data),
+  deleteAccount: (id: string) => api.delete(`/finance/accounts/${id}`),
+  transactions: (month?: string) => api.get('/finance/transactions', { params: { month } }),
+  createTransaction: (data: {
+    account_id?: string | null
+    occurred_on?: string
+    name: string
+    amount: number
+    currency?: string
+    category?: string
+    kind?: string
+    note?: string
+  }) => api.post('/finance/transactions', data),
+  deleteTransaction: (id: string) => api.delete(`/finance/transactions/${id}`),
+  summary: (month?: string) => api.get('/finance/summary', { params: { month } }),
+}
+
+export const contacts = {
+  list: () => api.get('/contacts'),
+  get: (id: string) => api.get(`/contacts/${id}`),
+  create: (data: { name: string; relation?: string; closeness?: string; email?: string; phone?: string; birthday?: string; note?: string }) =>
+    api.post('/contacts', data),
+  update: (id: string, data: Record<string, string>) => api.patch(`/contacts/${id}`, data),
+  remove: (id: string) => api.delete(`/contacts/${id}`),
+  addRecord: (id: string, data: { category?: string; title: string; detail?: string; event_date?: string; amount?: number }) =>
+    api.post(`/contacts/${id}/records`, data),
+  markContacted: (id: string) => api.post(`/contacts/${id}/contacted`),
+}
+
+export const health = {
+  overview: () => api.get('/health/overview'),
+  readings: (name?: string) => api.get('/health/readings', { params: { name } }),
+  createReading: (data: { person_key?: string; name: string; value: number; unit?: string; low?: number; high?: number; measured_at?: string }) =>
+    api.post('/health/readings', data),
+  series: (name: string) => api.get('/health/readings/series', { params: { name } }),
+}
+
+export const insights = {
+  overview: () => api.get('/insights/overview'),
+}
+
+export const memoryNodes = {
+  get: (id: string) => api.get(`/memories/${id}`),
+  context: (id: string) => api.get(`/memories/${id}/context`),
+}

@@ -7,12 +7,13 @@ import SettingsPage from './pages/SettingsPage'
 import DomainsPage from './pages/DomainsPage'
 import ItemsPage from './pages/ItemsPage'
 import AuthPage from './pages/AuthPage'
+import InsightsPage from './pages/InsightsPage'
 import CapturePage from './pages/CapturePage'
 import RecognitionResultPage from './pages/RecognitionResultPage'
 import ItemDetailPage from './pages/ItemDetailPage'
 import RoomsPage from './pages/RoomsPage'
 
-type Tab = 'today' | 'chat' | 'memory' | 'settings' | 'domains' | 'capture' | 'recognition' | 'items' | 'item-detail' | 'rooms'
+type Tab = 'today' | 'chat' | 'memory' | 'settings' | 'domains' | 'capture' | 'recognition' | 'items' | 'item-detail' | 'rooms' | 'insights'
 type ThemeMode = 'light' | 'dark'
 type Palette = 'dawn' | 'ocean' | 'forest'
 
@@ -65,10 +66,10 @@ export default function App() {
     cameraInputRef.current?.click()
   }
 
-  const tabBarActiveTab = tab === 'today' ? 'today' : (tab === 'domains' || tab === 'items' || tab === 'item-detail' ? 'domains' : 'today')
+  const tabBarActiveTab = tab === 'today' ? 'today' : (tab === 'insights' || tab === 'domains' || tab === 'items' || tab === 'item-detail' ? 'domains' : 'today')
 
   // 哪些页面显示 TabBar
-  const showTabBar = ['today', 'memory', 'domains', 'items'].includes(tab)
+  const showTabBar = ['today', 'memory', 'domains', 'items', 'insights'].includes(tab)
 
   if (!isAuthenticated) {
     return (
@@ -143,6 +144,9 @@ export default function App() {
             onThemeChange={setThemeMode}
             onPaletteChange={setPalette}
           />
+        )}
+        {tab === 'insights' && (
+          <InsightsPage onOpenDomains={() => navigate('domains')} />
         )}
         {tab === 'domains' && (
           <DomainsPage
