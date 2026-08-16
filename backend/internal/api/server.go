@@ -148,6 +148,37 @@ func (s *Server) registerRoutes() {
 	api.PATCH("/domains/:domain/nodes/:id", s.handleUpdateDomainNode)
 	api.DELETE("/domains/:domain/nodes/:id", s.handleDeleteDomainNode)
 
+	// Memory detail + context recovery
+	api.GET("/memories/:id", s.handleGetMemoryNode)
+	api.GET("/memories/:id/context", s.handleMemoryContext)
+
+	// Insights hub
+	api.GET("/insights/overview", s.handleInsightsOverview)
+
+	// Finance module
+	api.GET("/finance/accounts", s.handleListFinAccounts)
+	api.POST("/finance/accounts", s.handleCreateFinAccount)
+	api.DELETE("/finance/accounts/:id", s.handleDeleteFinAccount)
+	api.GET("/finance/transactions", s.handleListFinTransactions)
+	api.POST("/finance/transactions", s.handleCreateFinTransaction)
+	api.DELETE("/finance/transactions/:id", s.handleDeleteFinTransaction)
+	api.GET("/finance/summary", s.handleFinSummary)
+
+	// Relationships / contacts
+	api.GET("/contacts", s.handleListContacts)
+	api.POST("/contacts", s.handleCreateContact)
+	api.GET("/contacts/:id", s.handleGetContact)
+	api.PATCH("/contacts/:id", s.handleUpdateContact)
+	api.DELETE("/contacts/:id", s.handleDeleteContact)
+	api.POST("/contacts/:id/records", s.handleCreatePersonRecord)
+	api.POST("/contacts/:id/contacted", s.handleMarkContacted)
+
+	// Health module
+	api.GET("/health/readings", s.handleListHealthReadings)
+	api.POST("/health/readings", s.handleCreateHealthReading)
+	api.GET("/health/readings/series", s.handleHealthSeries)
+	api.GET("/health/overview", s.handleHealthOverview)
+
 	// User
 	api.GET("/me", s.handleGetMe)
 	api.PATCH("/me", s.handleUpdateMe)

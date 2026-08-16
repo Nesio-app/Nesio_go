@@ -288,6 +288,63 @@ CREATE TABLE IF NOT EXISTS kv_store (
 );
 CREATE INDEX IF NOT EXISTS idx_kv_store_tier ON kv_store(tier);
 CREATE INDEX IF NOT EXISTS idx_kv_store_expires_at ON kv_store(expires_at);
+
+-- ── Finance module ──
+CREATE TABLE IF NOT EXISTS fin_accounts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    name text NOT NULL,
+    type text NOT NULL DEFAULT 'depository',
+    currency text NOT NULL DEFAULT 'CNY',
+    balance numeric(14,2) NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fin_accounts_user ON fin_accounts(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS fin_transactions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    account_id uuid REFERENCES fin_accounts(id) ON DELETE SET NULL,
+    occurred_on date NOT NULL DEFAULT CURRENT_DATE,
+    name text NOT NULL,
+    amount numeric(14,2) NOT NULL,
+    currency text NOT NULL DEFAULT 'CNY',
+    category text NOT NULL DEFAULT 'uncategorized',
+    kind text NOT NULL DEFAULT 'expense',
+    note text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fin_tx_user_date ON fin_transactions(user_id, occurred_on DESC);
+
+-- ── Relationships: per-person interaction records (person = life_nodes type 'person') ──
+CREATE TABLE IF NOT EXISTS person_records (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    person_id uuid REFERENCES life_nodes(id) ON DELETE CASCADE,
+    category text NOT NULL DEFAULT 'achievement',
+    title text NOT NULL,
+    detail text,
+    event_date date,
+    amount numeric(14,2),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_person_records_person ON person_records(person_id, created_at DESC);
+
+-- ── Health module: metric / lab readings ──
+CREATE TABLE IF NOT EXISTS health_readings (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    person_key text NOT NULL DEFAULT 'self',
+    name text NOT NULL,
+    value numeric(14,4) NOT NULL,
+    unit text NOT NULL DEFAULT '',
+    low numeric(14,4),
+    high numeric(14,4),
+    flag text,
+    measured_at date NOT NULL DEFAULT CURRENT_DATE,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_health_readings_user_name ON health_readings(user_id, name, measured_at);
 `
 	_, err := s.DB.Exec(schema)
 	return err
