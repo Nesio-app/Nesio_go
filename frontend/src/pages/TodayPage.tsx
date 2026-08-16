@@ -412,7 +412,7 @@ export default function TodayPage({ onMemory, onSettings, onChat }: Props) {
 
       {/* Greeting */}
       <div>
-        <h1 className="type-h1 text-nesio-ink">
+        <h1 className="type-h1 font-serif text-nesio-ink">
           婧,晚上好。今天有 {cards.length} 条待处理内容，先看最重要的一条。
         </h1>
       </div>

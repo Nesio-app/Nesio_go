@@ -3,31 +3,119 @@
 @tailwind utilities;
 
 @layer base {
+  /* ═══════════════════════════════════════════════════════════
+     Nesio design tokens — aligned to the Nesio-workshop
+     "liquid-glass" portal design system (day palette).
+     Brand blues: #588ce3 · #96c7f3 · #cddefc
+     The legacy --nesio-* aliases are kept and remapped onto the
+     portal palette so existing components adopt the new look with
+     no per-file churn. New work should prefer the portal and status tokens.
+     ═══════════════════════════════════════════════════════════ */
   :root {
-    --nesio-bg: #F2F0ED;
-    --nesio-card: #FFFFFF;
-    --nesio-ink: #2D2D2D;
-    --nesio-muted: #8A8A8A;
-    --nesio-accent: #B87A72;
-    --nesio-accent-light: #E8D5D1;
-    --nesio-accent-soft: #F5EBE8;
-    --nesio-border: #E8E4E0;
-    --nesio-icon-bg: #F5F0EC;
+    /* ── Brand blues (day) ── */
+    --portal-blue-deep: #588ce3;
+    --portal-blue-mid: #96c7f3;
+    --portal-blue-light: #cddefc;
+    --portal-accent: #588ce3;
+    --portal-accent-soft: rgba(88, 140, 227, 0.10);
+    --portal-accent-soft-md: rgba(88, 140, 227, 0.18);
+    --portal-accent-border: rgba(88, 140, 227, 0.25);
+    --portal-cool-accent: #588ce3;
 
-    /* radius scale */
-    --radius-xs: 10px;
+    /* ── Surface & ink (day) ── */
+    --portal-bg: #f4f8fd;
+    --portal-ink: #1e2a3a;
+    --portal-muted: #4a5d72;
+    --portal-line: rgba(60, 90, 130, 0.28);
+
+    /* ── Status (warm-coach palette) ── */
+    --status-go: #5a9e7a;
+    --status-go-soft: #d9ece1;
+    --status-gentle: #c9923f;
+    --status-gentle-soft: #f3e4cc;
+    --status-calm: #6b8fc9;
+    --status-calm-soft: #dfe8f6;
+    --status-risk: #cf6b6b;
+    --status-risk-soft: #f5d9d9;
+
+    /* ── Liquid glass (day) ── */
+    --glass-blur: 12px;
+    --glass-bg: rgba(255, 255, 255, 0.42);
+    --glass-bg-raised: rgba(255, 255, 255, 0.62);
+    --glass-bg-solid: rgba(255, 255, 255, 0.82);
+    --glass-bg-pop: rgba(252, 251, 248, 0.96);
+    --glass-border: var(--portal-line);
+    --glass-highlight: inset 0 1px 1px rgba(255, 255, 255, 0.7);
+
+    /* ── Shadows ── */
+    --shadow-card: 0 10px 28px rgba(88, 140, 227, 0.08);
+    --shadow-raise: 0 12px 32px rgba(88, 140, 227, 0.14);
+    --shadow-pop: 0 24px 60px rgba(30, 30, 28, 0.12);
+    --shadow-fab: 0 8px 24px rgba(88, 140, 227, 0.28);
+
+    /* ── App background gradient (day) ── */
+    --portal-bg-gradient:
+      radial-gradient(ellipse 85% 60% at 12% 0%, rgba(88, 140, 227, 0.22), transparent 55%),
+      radial-gradient(ellipse 70% 55% at 88% 6%, rgba(205, 222, 252, 0.65), transparent 50%),
+      linear-gradient(165deg, var(--portal-blue-light) 0%, var(--portal-blue-mid) 46%, var(--portal-blue-deep) 100%);
+
+    /* ── Legacy --nesio-* aliases remapped onto portal palette ── */
+    --nesio-bg: var(--portal-bg);
+    --nesio-card: var(--glass-bg-solid);
+    --nesio-ink: var(--portal-ink);
+    --nesio-muted: var(--portal-muted);
+    --nesio-accent: var(--portal-accent);
+    --nesio-accent-light: var(--portal-blue-mid);
+    --nesio-accent-soft: var(--portal-accent-soft);
+    --nesio-border: var(--portal-line);
+    --nesio-icon-bg: var(--glass-bg);
+
+    /* ── Fonts (multilingual sans + quiet serif) ── */
+    --font-sans: "Noto Sans SC", "Noto Sans JP", "Noto Sans KR", -apple-system,
+      "PingFang SC", system-ui, sans-serif;
+    --font-serif: "Noto Serif SC", "Songti SC", Georgia, serif;
+
+    --weight-regular: 400;
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+
+    /* ── Radius scale (workshop) ── */
+    --radius-xs: 8px;
     --radius-sm: 12px;
     --radius-md: 16px;
     --radius-lg: 20px;
-    --radius-xl: 24px;
+    --radius-xl: 28px;
+    --radius-pill: 999px;
 
-    /* type scale for mobile-first layout */
-    --type-display: clamp(1.5rem, 2vw + 1rem, 2rem);
-    --type-h1: clamp(1.25rem, 1.4vw + 1rem, 1.5rem);
-    --type-h2: clamp(1.1rem, 1.2vw + 0.9rem, 1.25rem);
-    --type-title: 1rem;
-    --type-body: 0.9375rem;
+    /* ── Spacing (4px grid) ── */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --space-12: 3rem;
+    --space-16: 4rem;
+
+    /* ── Type scale (workshop) ── */
+    --type-display: 2.25rem;
+    --type-h1: 1.6rem;
+    --type-h2: 1.3rem;
+    --type-title: 1.075rem;
+    --type-body: 0.95rem;
     --type-caption: 0.8125rem;
+
+    --tracking-label: 0.14em;
+    --tracking-wide: 0.22em;
+
+    /* ── Motion ── */
+    --ease-soft: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --dur-fast: 0.2s;
+    --dur: 0.3s;
 
     --control-height-sm: 2.25rem;
     --control-height-md: 2.75rem;
@@ -39,47 +127,69 @@
     --safe-left: env(safe-area-inset-left, 0px);
   }
 
+  /* Alternative accent palettes (kept for Settings; base = workshop blue) */
   :root[data-palette='ocean'] {
-    --nesio-bg: #edf4f7;
-    --nesio-card: #ffffff;
-    --nesio-ink: #203642;
-    --nesio-muted: #6f8793;
-    --nesio-accent: #4e8ea2;
-    --nesio-accent-light: #c9dfe6;
-    --nesio-accent-soft: #dfeff3;
-    --nesio-border: #d8e6ea;
-    --nesio-icon-bg: #e4eff2;
+    --portal-accent: #4e8ea2;
+    --portal-blue-deep: #4e8ea2;
+    --portal-blue-mid: #8fc4d2;
+    --portal-accent-soft: rgba(78, 142, 162, 0.12);
   }
 
   :root[data-palette='forest'] {
-    --nesio-bg: #eff4ed;
-    --nesio-card: #ffffff;
-    --nesio-ink: #283428;
-    --nesio-muted: #71806f;
-    --nesio-accent: #5f8a63;
-    --nesio-accent-light: #d7e6d8;
-    --nesio-accent-soft: #e7f1e8;
-    --nesio-border: #dde7dc;
-    --nesio-icon-bg: #eef4ed;
+    --portal-accent: #5f8a63;
+    --portal-blue-deep: #5f8a63;
+    --portal-blue-mid: #9cc09f;
+    --portal-accent-soft: rgba(95, 138, 99, 0.12);
   }
 
+  /* ═══ NIGHT ═══ mapped onto the existing dark toggle */
   :root[data-theme='dark'] {
-    --nesio-bg: #161616;
-    --nesio-card: #222222;
-    --nesio-ink: #f1ece6;
-    --nesio-muted: #b0aaa4;
-    --nesio-accent: #d29d93;
-    --nesio-accent-light: #6e514c;
-    --nesio-accent-soft: #2d2321;
-    --nesio-border: #383331;
-    --nesio-icon-bg: #2a2624;
+    --portal-blue-deep: #7fb0ee;
+    --portal-blue-mid: #5f8fd6;
+    --portal-blue-light: #2c4a78;
+    --portal-accent: #7fb0ee;
+    --portal-accent-soft: rgba(127, 176, 245, 0.12);
+    --portal-accent-soft-md: rgba(127, 176, 245, 0.20);
+    --portal-accent-border: rgba(127, 176, 245, 0.30);
+    --portal-cool-accent: #7fb0ee;
+
+    --portal-bg: #0e1626;
+    --portal-ink: #e7eefb;
+    --portal-muted: rgba(200, 217, 245, 0.78);
+    --portal-line: rgba(127, 176, 245, 0.28);
+
+    --status-go: #6fb893;
+    --status-go-soft: rgba(111, 184, 147, 0.18);
+    --status-gentle: #d9ab63;
+    --status-gentle-soft: rgba(217, 171, 99, 0.18);
+    --status-calm: #9bb6e0;
+    --status-calm-soft: rgba(155, 182, 224, 0.16);
+    --status-risk: #e08585;
+    --status-risk-soft: rgba(224, 133, 133, 0.18);
+
+    --glass-bg: rgba(255, 255, 255, 0.055);
+    --glass-bg-raised: rgba(255, 255, 255, 0.09);
+    --glass-bg-solid: rgba(255, 255, 255, 0.07);
+    --glass-bg-pop: rgba(18, 26, 42, 0.97);
+    --glass-highlight: inset 0 1px 1px rgba(255, 255, 255, 0.12);
+
+    --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.4);
+    --shadow-raise: 0 12px 32px rgba(0, 0, 0, 0.5);
+    --shadow-pop: 0 24px 60px rgba(0, 0, 0, 0.6);
+    --shadow-fab: 0 8px 28px rgba(0, 0, 0, 0.5);
+
+    --portal-bg-gradient:
+      radial-gradient(ellipse 70% 55% at 88% 6%, rgba(40, 70, 120, 0.28), transparent 52%),
+      linear-gradient(165deg, #17233a 0%, #111c31 50%, #0a1322 100%);
   }
 
   body {
-    @apply bg-nesio-bg text-nesio-ink font-sans antialiased;
+    @apply text-nesio-ink font-sans antialiased;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 220ms ease, color 220ms ease;
-    background-image: radial-gradient(circle at top, color-mix(in srgb, var(--nesio-accent) 18%, transparent), transparent 35%);
+    background-color: var(--portal-bg);
+    background-image: var(--portal-bg-gradient);
+    background-attachment: fixed;
     margin: 0;
   }
 
@@ -90,15 +200,35 @@
 }
 
 @layer components {
-  .nesio-card {
-    @apply bg-nesio-card rounded-2xl shadow-card;
+  /* ── Liquid glass surface helper ── */
+  .nesio-glass {
+    background: var(--glass-bg-solid);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card), var(--glass-highlight);
   }
+
+  .nesio-card {
+    background: var(--glass-bg-solid);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card), var(--glass-highlight);
+  }
+
   .nesio-icon-btn {
-    @apply flex items-center justify-center rounded-2xl bg-nesio-icon-bg transition active:scale-95;
+    @apply flex items-center justify-center transition active:scale-95;
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
   }
 
   .page-shell {
-    animation: page-enter 240ms ease;
+    animation: page-enter 240ms var(--ease-out);
     overscroll-behavior: contain;
   }
 
@@ -109,6 +239,8 @@
     overflow: hidden;
     padding-left: var(--safe-left);
     padding-right: var(--safe-right);
+    background-image: var(--portal-bg-gradient);
+    background-attachment: local;
   }
 
   .app-content-safe {
@@ -120,18 +252,26 @@
   }
 
   .ui-card {
-    @apply bg-nesio-card shadow-card border border-nesio-border;
-    border-radius: var(--radius-lg);
+    background: var(--glass-bg-solid);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card), var(--glass-highlight);
   }
 
   .ui-card-plain {
-    @apply bg-nesio-card shadow-card;
-    border-radius: var(--radius-lg);
+    background: var(--glass-bg-solid);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card), var(--glass-highlight);
   }
 
   .ui-btn {
     @apply inline-flex items-center justify-center font-medium transition active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-sm);
     min-height: var(--control-height-md);
     padding: 0.5rem 0.875rem;
     font-size: var(--type-body);
@@ -139,15 +279,22 @@
   }
 
   .ui-btn-primary {
-    @apply ui-btn bg-nesio-accent text-white;
+    @apply ui-btn text-white;
+    background: var(--portal-accent);
+    box-shadow: var(--shadow-fab);
   }
 
   .ui-btn-secondary {
-    @apply ui-btn bg-nesio-accentSoft text-nesio-accent border border-nesio-border;
+    @apply ui-btn;
+    color: var(--portal-accent);
+    background: var(--portal-accent-soft);
+    border: 1px solid var(--portal-accent-border);
   }
 
   .ui-btn-ghost {
-    @apply ui-btn bg-white text-nesio-ink border border-nesio-border;
+    @apply ui-btn text-nesio-ink;
+    background: var(--glass-bg-raised);
+    border: 1px solid var(--glass-border);
   }
 
   .ui-btn-link {
@@ -155,26 +302,41 @@
     min-height: auto;
     padding: 0;
     border-radius: 0;
+    box-shadow: none;
   }
 
   .ui-icon-btn {
-    @apply inline-flex items-center justify-center bg-nesio-iconBg text-nesio-ink transition active:scale-95;
+    @apply inline-flex items-center justify-center text-nesio-ink transition active:scale-95;
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border: 1px solid var(--glass-border);
     border-radius: var(--radius-md);
     width: 2.5rem;
     height: 2.5rem;
   }
 
   .ui-icon-btn-primary {
-    @apply ui-icon-btn bg-nesio-accent text-white;
+    @apply ui-icon-btn text-white;
+    background: var(--portal-accent);
+    border-color: transparent;
+    box-shadow: var(--shadow-fab);
   }
 
   .ui-input {
-    @apply w-full bg-white text-nesio-ink border border-nesio-border outline-none;
-    border-radius: var(--radius-md);
+    @apply w-full text-nesio-ink outline-none;
+    background: var(--glass-bg-raised);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-sm);
     min-height: var(--control-height-md);
     padding: 0.625rem 0.875rem;
     font-size: var(--type-body);
     line-height: 1.25;
+  }
+
+  .ui-input:focus {
+    border-color: var(--portal-accent-border);
+    box-shadow: 0 0 0 3px var(--portal-accent-soft);
   }
 
   .ui-input::placeholder {
@@ -186,8 +348,10 @@
   }
 
   .ui-chip {
-    @apply inline-flex items-center gap-1.5 border border-nesio-border bg-white text-nesio-ink;
-    border-radius: 999px;
+    @apply inline-flex items-center gap-1.5 text-nesio-ink;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-pill);
     min-height: var(--control-height-sm);
     padding: 0.25rem 0.75rem;
     font-size: var(--type-caption);
@@ -195,7 +359,9 @@
   }
 
   .ui-chip-active {
-    @apply bg-nesio-accent text-white border-nesio-accent;
+    @apply text-white;
+    background: var(--portal-accent);
+    border-color: transparent;
   }
 
   .ui-state {
@@ -207,17 +373,26 @@
   }
 
   .ui-state-success {
-    @apply ui-state text-nesio-accent;
+    @apply ui-state;
+    color: var(--status-go);
   }
 
   .ui-state-error {
-    @apply ui-state text-nesio-accent;
+    @apply ui-state;
+    color: var(--status-risk);
   }
 
   .type-display {
     font-size: var(--type-display);
     line-height: 1.2;
     font-weight: 700;
+  }
+
+  .type-quote {
+    font-family: var(--font-serif);
+    font-size: var(--type-h1);
+    line-height: 1.45;
+    font-weight: 500;
   }
 
   .type-h1 {
@@ -246,6 +421,16 @@
   .type-caption {
     font-size: var(--type-caption);
     line-height: 1.4;
+  }
+
+  /* ── Grain overlay (the courtyard's quiet texture) ── */
+  .portal-grain {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.35;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
   }
 }
 
