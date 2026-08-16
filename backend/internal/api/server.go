@@ -148,6 +148,74 @@ func (s *Server) registerRoutes() {
 	api.PATCH("/domains/:domain/nodes/:id", s.handleUpdateDomainNode)
 	api.DELETE("/domains/:domain/nodes/:id", s.handleDeleteDomainNode)
 
+	// Memory detail + context recovery + semantic search
+	api.GET("/memory/search", s.handleMemorySearch)
+	api.GET("/memories/:id", s.handleGetMemoryNode)
+	api.GET("/memories/:id/context", s.handleMemoryContext)
+
+	// Insights hub
+	api.GET("/insights/overview", s.handleInsightsOverview)
+
+	// Finance module
+	api.GET("/finance/accounts", s.handleListFinAccounts)
+	api.POST("/finance/accounts", s.handleCreateFinAccount)
+	api.DELETE("/finance/accounts/:id", s.handleDeleteFinAccount)
+	api.GET("/finance/transactions", s.handleListFinTransactions)
+	api.POST("/finance/transactions", s.handleCreateFinTransaction)
+	api.DELETE("/finance/transactions/:id", s.handleDeleteFinTransaction)
+	api.GET("/finance/summary", s.handleFinSummary)
+	api.GET("/finance/budget", s.handleGetFinBudget)
+	api.PUT("/finance/budget", s.handleSetFinBudget)
+	api.GET("/finance/trend", s.handleFinTrend)
+
+	// Fitness
+	api.GET("/fitness/workouts", s.handleListWorkouts)
+	api.POST("/fitness/workouts", s.handleCreateWorkout)
+	api.DELETE("/fitness/workouts/:id", s.handleDeleteWorkout)
+
+	// Music
+	api.GET("/music/tracks", s.handleListMusic)
+	api.POST("/music/tracks", s.handleCreateMusic)
+	api.DELETE("/music/tracks/:id", s.handleDeleteMusic)
+
+	// Dictionary
+	api.GET("/dictionary/words", s.handleListDictWords)
+	api.POST("/dictionary/words", s.handleCreateDictWord)
+	api.DELETE("/dictionary/words/:id", s.handleDeleteDictWord)
+
+	// Reading list
+	api.GET("/reading/items", s.handleListReading)
+	api.POST("/reading/items", s.handleCreateReading)
+	api.POST("/reading/items/:id/toggle", s.handleToggleReading)
+	api.DELETE("/reading/items/:id", s.handleDeleteReading)
+
+	// Chores
+	api.GET("/chores", s.handleListChores)
+	api.POST("/chores", s.handleCreateChore)
+	api.POST("/chores/:id/toggle", s.handleToggleChore)
+	api.DELETE("/chores/:id", s.handleDeleteChore)
+
+	// Timeline (足迹)
+	api.GET("/timeline", s.handleTimeline)
+
+	// Relationships / contacts
+	api.GET("/contacts", s.handleListContacts)
+	api.POST("/contacts", s.handleCreateContact)
+	api.GET("/contacts/:id", s.handleGetContact)
+	api.PATCH("/contacts/:id", s.handleUpdateContact)
+	api.DELETE("/contacts/:id", s.handleDeleteContact)
+	api.POST("/contacts/:id/records", s.handleCreatePersonRecord)
+	api.POST("/contacts/:id/contacted", s.handleMarkContacted)
+
+	// Health module
+	api.GET("/health/readings", s.handleListHealthReadings)
+	api.POST("/health/readings", s.handleCreateHealthReading)
+	api.GET("/health/readings/series", s.handleHealthSeries)
+	api.GET("/health/overview", s.handleHealthOverview)
+	api.GET("/medications/log", s.handleListMedLog)
+	api.POST("/medications/log", s.handleMedCheckin)
+	api.DELETE("/medications/log", s.handleMedUncheck)
+
 	// User
 	api.GET("/me", s.handleGetMe)
 	api.PATCH("/me", s.handleUpdateMe)

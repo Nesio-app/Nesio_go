@@ -288,6 +288,138 @@ CREATE TABLE IF NOT EXISTS kv_store (
 );
 CREATE INDEX IF NOT EXISTS idx_kv_store_tier ON kv_store(tier);
 CREATE INDEX IF NOT EXISTS idx_kv_store_expires_at ON kv_store(expires_at);
+
+-- ── Finance module ──
+CREATE TABLE IF NOT EXISTS fin_accounts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    name text NOT NULL,
+    type text NOT NULL DEFAULT 'depository',
+    currency text NOT NULL DEFAULT 'CNY',
+    balance numeric(14,2) NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fin_accounts_user ON fin_accounts(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS fin_transactions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    account_id uuid REFERENCES fin_accounts(id) ON DELETE SET NULL,
+    occurred_on date NOT NULL DEFAULT CURRENT_DATE,
+    name text NOT NULL,
+    amount numeric(14,2) NOT NULL,
+    currency text NOT NULL DEFAULT 'CNY',
+    category text NOT NULL DEFAULT 'uncategorized',
+    kind text NOT NULL DEFAULT 'expense',
+    note text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fin_tx_user_date ON fin_transactions(user_id, occurred_on DESC);
+
+-- ── Relationships: per-person interaction records (person = life_nodes type 'person') ──
+CREATE TABLE IF NOT EXISTS person_records (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    person_id uuid REFERENCES life_nodes(id) ON DELETE CASCADE,
+    category text NOT NULL DEFAULT 'achievement',
+    title text NOT NULL,
+    detail text,
+    event_date date,
+    amount numeric(14,2),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_person_records_person ON person_records(person_id, created_at DESC);
+
+-- ── Health module: metric / lab readings ──
+CREATE TABLE IF NOT EXISTS health_readings (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    person_key text NOT NULL DEFAULT 'self',
+    name text NOT NULL,
+    value numeric(14,4) NOT NULL,
+    unit text NOT NULL DEFAULT '',
+    low numeric(14,4),
+    high numeric(14,4),
+    flag text,
+    measured_at date NOT NULL DEFAULT CURRENT_DATE,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_health_readings_user_name ON health_readings(user_id, name, measured_at);
+
+-- ── Finance budget (one row per user) ──
+CREATE TABLE IF NOT EXISTS fin_budgets (
+    user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    total numeric(14,2),
+    categories jsonb NOT NULL DEFAULT '{}',
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ── Medication daily check-in log ──
+CREATE TABLE IF NOT EXISTS med_log (
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    day date NOT NULL,
+    med_name text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, day, med_name)
+);
+CREATE INDEX IF NOT EXISTS idx_med_log_user_day ON med_log(user_id, day);
+
+-- ── Fitness ──
+CREATE TABLE IF NOT EXISTS workouts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    name text NOT NULL,
+    workout_date date NOT NULL DEFAULT CURRENT_DATE,
+    duration_min int NOT NULL DEFAULT 0,
+    notes text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_workouts_user_date ON workouts(user_id, workout_date DESC);
+
+-- ── Music ──
+CREATE TABLE IF NOT EXISTS music_tracks (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    title text NOT NULL,
+    artist text,
+    playlist text NOT NULL DEFAULT '我喜欢的',
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_music_user ON music_tracks(user_id, playlist);
+
+-- ── Dictionary ──
+CREATE TABLE IF NOT EXISTS dict_words (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    word text NOT NULL,
+    reading text,
+    definition text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_dict_user ON dict_words(user_id, created_at DESC);
+
+-- ── Reading list ──
+CREATE TABLE IF NOT EXISTS reading_items (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    title text NOT NULL,
+    url text,
+    status text NOT NULL DEFAULT 'unread',
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_reading_user ON reading_items(user_id, created_at DESC);
+
+-- ── Chores ──
+CREATE TABLE IF NOT EXISTS chores (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+    title text NOT NULL,
+    assignee text,
+    due_date date,
+    state text NOT NULL DEFAULT 'todo',
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chores_user ON chores(user_id, state, created_at DESC);
 `
 	_, err := s.DB.Exec(schema)
 	return err

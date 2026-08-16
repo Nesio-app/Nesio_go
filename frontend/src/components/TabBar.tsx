@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { IconClock, IconHexagon, IconSparkles } from '../icons'
 
-type Tab = 'today' | 'chat' | 'memory' | 'settings' | 'domains' | 'capture' | 'recognition' | 'items'
+type Tab = 'today' | 'chat' | 'memory' | 'settings' | 'domains' | 'capture' | 'recognition' | 'items' | 'insights'
 
 interface Props {
   active: Tab
@@ -62,7 +62,7 @@ export default function TabBar({ active, onChange, onCameraPress, onAskPress }: 
       </button>
 
       <button
-        onClick={() => onChange('domains')}
+        onClick={() => onChange('insights')}
         className={`flex flex-col items-center gap-1 transition active:scale-95 ${active === 'domains' ? 'text-nesio-accent' : 'text-nesio-muted'}`}
       >
         <IconSparkles className="w-6 h-6" />
