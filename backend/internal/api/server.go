@@ -148,7 +148,8 @@ func (s *Server) registerRoutes() {
 	api.PATCH("/domains/:domain/nodes/:id", s.handleUpdateDomainNode)
 	api.DELETE("/domains/:domain/nodes/:id", s.handleDeleteDomainNode)
 
-	// Memory detail + context recovery
+	// Memory detail + context recovery + semantic search
+	api.GET("/memory/search", s.handleMemorySearch)
 	api.GET("/memories/:id", s.handleGetMemoryNode)
 	api.GET("/memories/:id/context", s.handleMemoryContext)
 
@@ -165,6 +166,37 @@ func (s *Server) registerRoutes() {
 	api.GET("/finance/summary", s.handleFinSummary)
 	api.GET("/finance/budget", s.handleGetFinBudget)
 	api.PUT("/finance/budget", s.handleSetFinBudget)
+	api.GET("/finance/trend", s.handleFinTrend)
+
+	// Fitness
+	api.GET("/fitness/workouts", s.handleListWorkouts)
+	api.POST("/fitness/workouts", s.handleCreateWorkout)
+	api.DELETE("/fitness/workouts/:id", s.handleDeleteWorkout)
+
+	// Music
+	api.GET("/music/tracks", s.handleListMusic)
+	api.POST("/music/tracks", s.handleCreateMusic)
+	api.DELETE("/music/tracks/:id", s.handleDeleteMusic)
+
+	// Dictionary
+	api.GET("/dictionary/words", s.handleListDictWords)
+	api.POST("/dictionary/words", s.handleCreateDictWord)
+	api.DELETE("/dictionary/words/:id", s.handleDeleteDictWord)
+
+	// Reading list
+	api.GET("/reading/items", s.handleListReading)
+	api.POST("/reading/items", s.handleCreateReading)
+	api.POST("/reading/items/:id/toggle", s.handleToggleReading)
+	api.DELETE("/reading/items/:id", s.handleDeleteReading)
+
+	// Chores
+	api.GET("/chores", s.handleListChores)
+	api.POST("/chores", s.handleCreateChore)
+	api.POST("/chores/:id/toggle", s.handleToggleChore)
+	api.DELETE("/chores/:id", s.handleDeleteChore)
+
+	// Timeline (足迹)
+	api.GET("/timeline", s.handleTimeline)
 
 	// Relationships / contacts
 	api.GET("/contacts", s.handleListContacts)

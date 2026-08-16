@@ -274,3 +274,27 @@ func (s *Server) handleSetFinBudget(c echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, req)
 }
+
+type monthTrend struct {
+	Ym      string  `db:"ym" json:"ym"`
+	Expense float64 `db:"expense" json:"expense"`
+	Income  float64 `db:"income" json:"income"`
+}
+
+// handleFinTrend returns the last 6 months of expense/income totals.
+func (s *Server) handleFinTrend(c echo.Context) error {
+	userID := c.Get("user_id").(uuid.UUID)
+	rows := make([]monthTrend, 0)
+	err := s.store.DB.Select(&rows, `
+		SELECT to_char(occurred_on, 'YYYY-MM') AS ym,
+			COALESCE(SUM(CASE WHEN kind <> 'income' AND amount > 0 THEN amount ELSE 0 END), 0) AS expense,
+			COALESCE(SUM(CASE WHEN kind = 'income' OR amount < 0 THEN ABS(amount) ELSE 0 END), 0) AS income
+		FROM fin_transactions
+		WHERE user_id = $1 AND occurred_on >= (date_trunc('month', now()) - interval '5 months')
+		GROUP BY ym ORDER BY ym ASC
+	`, userID)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, rows)
+}

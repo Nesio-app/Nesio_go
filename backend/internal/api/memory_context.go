@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+	"sort"
+	"strings"
 
 	"github.com/Nesio-app/Nesio_go/internal/models"
 	"github.com/google/uuid"
@@ -131,4 +133,94 @@ func (s *Server) handleMemoryContext(c echo.Context) error {
 			"event_at": eventAt,
 		},
 	})
+}
+
+type memorySearchHit struct {
+	models.LifeNode
+	Score int `json:"score"`
+}
+
+// handleMemorySearch does a lightweight lexical-semantic search: it splits the
+// query into terms and scores nodes by weighted matches across title (x3),
+// tags (x2) and body (x1), so related phrasings still surface even without a
+// vector index.
+func (s *Server) handleMemorySearch(c echo.Context) error {
+	userID := c.Get("user_id").(uuid.UUID)
+	q := strings.TrimSpace(c.QueryParam("q"))
+	if q == "" {
+		return c.JSON(http.StatusOK, []memorySearchHit{})
+	}
+	terms := tokenizeQuery(q)
+	if len(terms) == 0 {
+		return c.JSON(http.StatusOK, []memorySearchHit{})
+	}
+
+	var nodes []models.LifeNode
+	err := s.store.DB.Select(&nodes, `
+		SELECT id, user_id, type, domain, title, body, status, due_date, tags, attributes, created_at, updated_at
+		FROM life_nodes WHERE user_id = $1 AND status <> 'archived'
+		ORDER BY created_at DESC LIMIT 500
+	`, userID)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+
+	hits := make([]memorySearchHit, 0)
+	for _, n := range nodes {
+		title := strings.ToLower(n.Title)
+		body := ""
+		if n.Body != nil {
+			body = strings.ToLower(*n.Body)
+		}
+		tagBlob := strings.ToLower(strings.Join(n.Tags, " "))
+		score := 0
+		for _, term := range terms {
+			if strings.Contains(title, term) {
+				score += 3
+			}
+			if strings.Contains(tagBlob, term) {
+				score += 2
+			}
+			if strings.Contains(body, term) {
+				score++
+			}
+		}
+		if score > 0 {
+			hits = append(hits, memorySearchHit{LifeNode: n, Score: score})
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
+	if len(hits) > 30 {
+		hits = hits[:30]
+	}
+	return c.JSON(http.StatusOK, hits)
+}
+
+func tokenizeQuery(q string) []string {
+	lower := strings.ToLower(q)
+	fields := strings.FieldsFunc(lower, func(r rune) bool {
+		return r == ' ' || r == ',' || r == '，' || r == '、' || r == '。' || r == '.'
+	})
+	seen := map[string]bool{}
+	terms := make([]string, 0, len(fields))
+	for _, f := range fields {
+		f = strings.TrimSpace(f)
+		if f == "" || seen[f] {
+			continue
+		}
+		seen[f] = true
+		terms = append(terms, f)
+	}
+	// For CJK queries without separators, also index each character bigram.
+	if len(terms) <= 1 {
+		runes := []rune(strings.TrimSpace(lower))
+		for i := 0; i+1 < len(runes); i++ {
+			bg := string(runes[i : i+2])
+			if !seen[bg] {
+				seen[bg] = true
+				terms = append(terms, bg)
+			}
+		}
+	}
+	return terms
 }
